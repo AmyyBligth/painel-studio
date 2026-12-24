@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;font-src https://fonts.gstatic.com;img-src 'self';manifest-src 'self';connect-src https://uotxxzeazazouwulpvxu.supabase.co wss://uotxxzeazazouwulpvxu.supabase.co;base-uri 'none';form-action 'none'">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#2a0130">
+<title>Painel do Studio</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800&family=Figtree:wght@400;500;600;700&display=swap"><link rel="stylesheet" href="app.css">
+</head><body>
+<main class="w" id="login" hidden><div class="lg"><img src="marca.png" alt="Amity Luna Studio" width="180" height="116"><h1 id="lt">Entrar</h1>
+<form id="fl"><label id="lc" hidden>Código de acesso<input id="l-cod" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+<label>E-mail<input id="l-em" type="email" autocomplete="username" required></label>
+<label>Senha<input id="l-se" type="password" autocomplete="current-password" required></label>
+<p class="mu" id="ls" hidden>Pelo menos 12 caracteres. Uma frase só sua funciona bem.</p>
+<label class="ck" id="lk"><input type="checkbox" id="l-ma">Continuar conectado neste aparelho</label>
+<p class="er" id="le" role="alert" hidden></p><button class="p" id="lb">Entrar</button></form>
+<button class="lk" id="l1" type="button">Primeiro acesso ou senha perdida</button></div></main>
+<div id="app" hidden>
+<header><div class="w"><div class="top"><div><h1>CRM de prospecção</h1><p>Amity Luna Studio</p></div><button class="p" id="novo">Novo negócio</button></div>
+<nav aria-label="Partes do CRM" id="nav"></nav></div></header>
+<main class="w"><p id="st" role="status" class="mu">Abrindo seus dados…</p>
+<section id="v-hoje" hidden></section>
+<section id="v-funil" hidden><div class="g2"><label>Buscar<input id="bu" type="search" placeholder="Nome, bairro ou nicho"></label><label>Temperatura<select id="ft"><option value="">Todas</option><option value="frio">Frio</option><option value="morno">Morno</option><option value="quente">Quente</option></select></label></div><div id="kan"></div></section>
+<section id="v-resultados" hidden><div id="res"></div><div class="sec"><h2>O que aprendemos</h2><p class="mu">Anote cada descoberta com a data. É daqui que saem as próximas versões das mensagens.</p><div class="g2" style="margin-top:10px"><label>Nova anotação<textarea id="nt" rows="2"></textarea></label></div><button id="nb" style="margin-top:8px">Guardar anotação</button><ul class="li" id="nl"></ul></div></section>
+<section id="v-guia" hidden><div class="gu">
+<h2>Como escrever o primeiro contato</h2>
+<ol><li><b>Cumprimente.</b> Bom dia, boa tarde ou boa noite, e "tudo bem?". O aplicativo troca pela hora do envio.</li>
+<li><b>Prove que você olhou.</b> Um detalhe real do perfil, que não serviria para outro negócio.</li>
+<li><b>Ofereça algo pronto.</b> A prévia, sem custo. Não comece apontando um defeito.</li>
+<li><b>Termine com uma pergunta fácil.</b> Dá para responder só "pode".</li></ol>
+<ul><li>Até 60 palavras, sem link, sem preço e sem pedir reunião.</li><li>Antes de chamar, siga o perfil e curta ou comente algo de verdade.</li><li>Nunca prometa mais clientes nem invente resultado.</li></ul>
+<h2>Ritmo do follow-up</h2>
+<table><thead><tr><th>Quando</th><th>O que mandar</th></tr></thead><tbody><tr><td>Dia 3</td><td>Lembrete leve, com a mesma oferta</td></tr><tr><td>Dia 7</td><td>Algo novo: a ideia específica para o negócio</td></tr><tr><td>Dia 14</td><td>Despedida educada, porta aberta</td></tr></tbody></table>
+<p>Quem pediu para parar vai para "Desistiu" na hora e não recebe mais nada.</p>
+<h2>O que é cada temperatura</h2>
+<ul><li><b class="frio">Frio:</b> ainda não respondeu.</li><li><b class="morno">Morno:</b> respondeu ou aceitou ver a prévia.</li><li><b class="quente">Quente:</b> testou, perguntou preço ou prazo, ou recebeu proposta.</li></ul>
+<h2>De onde vêm essas escolhas</h2>
+<p>Quase todos os números públicos são de e-mail frio, publicados por empresas que vendem ferramentas. Servem como ponto de partida; quem decide é o seu resultado.</p>
+<ul><li>Oferecer algo aparece com cerca de 28% mais respostas, e pedir reunião com cerca de 44% menos, em <a href="https://addpipeline.ai/reports/gong-labs-cold-email-85m-emails">resumos do estudo da Gong com 85 milhões de e-mails</a>. Falar do problema também reduziu respostas.</li>
+<li>Follow-up importa: em um levantamento, 42% das respostas vieram dele. <a href="https://www.shno.co/marketing-statistics/cold-email-statistics">Compilado de e-mail frio</a>.</li>
+<li>Mensagens personalizadas receberam cerca de 18% de resposta, contra 9% das genéricas, na <a href="https://woodpecker.co/blog/cold-email-statistics/">análise da Woodpecker com 20 milhões de e-mails</a>.</li>
+<li>No Instagram, as taxas publicadas para mensagem fria vão de 5% a 16%, e as fontes não concordam entre si. <a href="https://inflowave.io/resources/instagram-cold-dm-benchmarks">Exemplo</a>.</li>
+<li>Não achei estudo sobre "bom dia" no Brasil. Ele entra por educação e costume.</li></ul>
+<h2>Regras que protegem a conta</h2>
+<ul><li>Primeiro contato pelo Instagram, à mão, até 10 por dia.</li><li>WhatsApp só depois que a pessoa aceitar: a <a href="https://whatsappbusiness.com/policy/">política do WhatsApp</a> exige isso.</li><li>Se o Instagram mostrar aviso ou bloqueio, pare os envios naquele dia.</li></ul>
+</div></section><section id="v-ajustes" hidden><div class="aj">
+<section><h2>Conexão da Luz</h2><p>Com uma chave, a Luz consegue ver a lista do dia, cadastrar, anotar, mudar etapa e marcar horários. Não consegue apagar clientes nem enviar mensagens por aqui.</p><p id="lz" class="mu"></p>
+<div id="lzk" hidden><p class="tarde">Copie agora. A chave aparece só uma vez.</p><code id="lzc"></code><button id="lzb" style="margin-top:8px">Copiar chave</button></div>
+<div class="row"><button class="p" id="lzn">Criar chave</button><button id="lzd">Desligar a Luz</button></div>
+<p class="mu">Endereço da conexão:</p><code id="lzu"></code><button id="lze">Copiar endereço</button></section>
+<section><h2>Trocar senha</h2><form id="fs"><input type="email" autocomplete="username" id="s-em" hidden><label>Senha nova<input id="s-n" type="password" autocomplete="new-password" minlength="12" required></label><p class="er" id="s-e" role="alert" hidden></p><button>Salvar senha</button></form></section>
+<section><h2>Sair</h2><p>"Sair de todos" desconecta também outros celulares e computadores.</p><div class="row"><button id="sai">Sair deste aparelho</button><button id="sait">Sair de todos</button></div></section>
+</div></section></main></div>
+<dialog id="dl" aria-label="Ficha do negócio"><div class="dg" id="fi"></div></dialog>
+<div id="to" role="status" hidden><span></span><button>Desfazer</button></div>
+<script src="supabase-2.120.0.js"></script><script type="module" src="app.js"></script></body></html>
