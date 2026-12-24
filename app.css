@@ -153,3 +153,5 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 @media(max-width:899px){nav [data-v=guia]{display:none}}
 @media(min-width:900px){.so-cel{display:none!important}nav .nv{position:static;margin-left:auto}.cxg{padding-inline:26px}}
 #cx #to{position:static;transform:none;width:auto;max-width:none}
+
+.lg img{background:#2a0130;padding:14px 18px;border-radius:16px;width:220px;box-sizing:border-box;filter:none}

@@ -2,14 +2,17 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { assinado, avanca, confere, ESQUEMA, fichaEnviou, fichaRecebeu, le, motivo, pedido, podeEnviar, podeSozinha, sistema } from './zap.js'
+import { assinado, avanca, confere, corpoGemini, ESQUEMA, fichaEnviou, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeSozinha, sistema } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia } from './nucleo.js'
 
 // WhatsApp do CRM. Dois jeitos de entrar: aviso assinado do YCloud, ou o aplicativo com o login da dona.
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
 // Qual IA usar fica fora do repositorio.
-const MODELO = env('IA_MODELO')
+const MODELO = env('IA_MODELO') || (globalThis as { IA_MODELO?: string }).IA_MODELO || ''
+// Com as duas chaves, vale a paga: a gratis usa as conversas para melhorar os produtos do Google.
+const GRATIS = (env('GEMINI_MODELO') || 'gemini-3.8-flash,gemini-3.5-flash-lite').split(',').map((m) => m.trim()).filter(Boolean)
+const qualIA = () => env('ANTHROPIC_API_KEY') ? 'paga' : env('GEMINI_API_KEY') ? 'gratis' : ''
 const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } })
 const H = { 'access-control-allow-origin': 'https://amyybligth.github.io', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST', vary: 'origin' }
 const J = (status: number, o: unknown) => new Response(JSON.stringify(o), { status, headers: { ...H, 'content-type': 'application/json' } })
@@ -23,8 +26,32 @@ const ultimas = async (fone: string, n = 30) => (ok(await sb.from('mensagens').s
 const mudaLead = async (id: string, p: unknown) => { if (p) ok(await sb.rpc('muda_lead', { p_id: id, p })) }
 const ajustes = async () => { const cf = (ok(await sb.from('estudo').select('id,d')) ?? []).map((r) => ({ ...r.d, id: r.id })); return { cf, cfg: cf.find((c) => c.id === 'ia') ?? { modo: 'rascunho' } } }
 
+async function geraGratis(sis: string, ped: string) {
+  let r: Response | undefined
+  // Cada modelo tem a propria cota do dia: se um acabou ou saiu do ar, tenta o seguinte.
+  for (const m of GRATIS) {
+    try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') }, body: JSON.stringify(corpoGemini(sis, ped)) }) } catch (e) { console.error('gemini', m, (e as Error).name); r = undefined; continue }
+    if (r.ok || ![404, 429, 500, 503].includes(r.status)) break
+    console.error('gemini', m, r.status)
+  }
+  if (!r) throw new Aviso('A IA demorou demais. Tente de novo.')
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const chave = r.status === 401 || r.status === 403 || JSON.stringify(j?.error?.details ?? '').includes('API_KEY')
+    console.error('gemini', r.status, j?.error?.status)
+    throw new Aviso(chave ? 'A IA recusou a chave. Confira em Ajustes.' : r.status === 429 ? 'A cota grátis da IA acabou por agora. Tente mais tarde ou use uma resposta pronta.' : 'A IA não respondeu. Tente de novo em um minuto.')
+  }
+  const t = leGemini(j)
+  if (!t) throw new Aviso('A IA não conseguiu responder esta. Escreva você.')
+  return t
+}
+
 async function gera(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg: unknown) {
-  if (!env('ANTHROPIC_API_KEY')) throw new Aviso('Falta a chave da IA. Veja em Ajustes, WhatsApp e IA.')
+  if (!qualIA()) throw new Aviso('Falta a chave da IA. Veja em Ajustes, WhatsApp e IA.')
+  if (qualIA() === 'gratis') {
+    const t = await geraGratis(sistema(cf, cfg), pedido(l, M))
+    try { return confere(JSON.parse(t)) } catch { throw new Aviso('A IA respondeu fora do formato. Tente de novo.') }
+  }
   const r = await new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), timeout: 60_000, maxRetries: 1 }).beta.messages.create({
     model: MODELO,
     max_tokens: 8000,
@@ -59,7 +86,7 @@ async function envia(fone: string, texto: string, de: 'nos' | 'ia') {
 // Depois que a pessoa para de digitar, prepara a resposta. So envia sozinha se a dona ligou isso.
 async function pensa(fone: string, id: string) {
   const { cf, cfg } = await ajustes()
-  if (cfg.modo === 'off' || !env('ANTHROPIC_API_KEY')) return
+  if (cfg.modo === 'off' || !qualIA()) return
   await espera(cfg.modo === 'auto' ? 25_000 : 8_000)
   const antes = await ultimas(fone)
   if (antes.at(-1)?.id !== id) return
@@ -112,7 +139,7 @@ Deno.serve(async (req) => {
   if (dona !== true) return J(403, { erro: 'Entre no painel de novo.' })
   const b = await req.json().catch(() => ({})), fone = String(b.fone ?? ''), texto = String(b.texto ?? '').trim()
   try {
-    if (b.acao === 'estado') return J(200, { envio: !!env('YCLOUD_API_KEY'), aviso: !!env('YCLOUD_WEBHOOK_SECRET'), ia: !!env('ANTHROPIC_API_KEY') })
+    if (b.acao === 'estado') return J(200, { envio: !!env('YCLOUD_API_KEY'), aviso: !!env('YCLOUD_WEBHOOK_SECRET'), ia: !!qualIA(), gratis: qualIA() === 'gratis' })
     if (b.acao === 'enviar') { await envia(fone, texto, 'nos'); return J(200, { ok: true }) }
     if (b.acao === 'sugerir') {
       const c = fone ? await conversa(fone) : null, l = await lead(c ? c.lead : String(b.lead ?? ''))
