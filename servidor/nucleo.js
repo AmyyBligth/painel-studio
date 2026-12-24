@@ -25,7 +25,7 @@ export const tarefa=l=>l.etapa=='contato'&&!passo(l)?'Sem resposta: encerrar?':(
 export const vivo=l=>l.etapa!='fechado'&&l.etapa!='perdido';
 export const doDia=(L,ate=dia())=>L.filter(l=>l.prox&&l.prox<=ate&&vivo(l)).sort((a,b)=>(a.prox<ate?'':a.hora||'99').localeCompare(b.prox<ate?'':b.hora||'99')||OR.indexOf(b.etapa)-OR.indexOf(a.etapa)||a.prox.localeCompare(b.prox));
 export const enviadosHoje=L=>L.filter(l=>l.envio1?.d==dia()).length;
-export const novoLead=(L,c={})=>{const a=L.filter(l=>l.v!='B').length;return{nome:'Novo negócio',nicho:'',bairro:'',insta:'',whats:'',waOk:false,decisor:'',detalhe:'',oferta:'',fonte:'',notas:'',etapa:'novo',temp:'frio',prox:'',hora:'',toques:0,v:a>L.length-a?'B':'A',marcos:{},envio1:{},hist:[{d:agora(),t:'Cadastrado'}],criado:Date.now(),...c}};
+export const novoLead=(L,c={})=>{const N=L.filter(l=>!l.antigo),a=N.filter(l=>l.v!='B').length;return{nome:'Novo negócio',nicho:'',bairro:'',insta:'',whats:'',waOk:false,decisor:'',detalhe:'',oferta:'',fonte:'',notas:'',etapa:'novo',temp:'frio',prox:'',hora:'',toques:0,v:a>N.length-a?'B':'A',marcos:{},envio1:{},hist:[{d:agora(),t:'Cadastrado'}],criado:Date.now(),...c}};
 export const limpaInsta=v=>String(v||'').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//,'').replace(/^@/,'').split(/[/?]/)[0];
 export const limpaWhats=v=>{v=String(v||'').replace(/\D/g,'');return v.length==10||v.length==11?'55'+v:v};
 export const okInsta=v=>/^[\w.]{1,40}$/.test(v||''),okWhats=v=>/^\d{10,15}$/.test(v||'');
@@ -39,4 +39,11 @@ export function enviei(l){const p=passo(l);if(!p)throw Error('Não há mensagem 
  if(p=='pv')return[{etapa:'enviada',hora:'',prox:mais(2),marcos:{...m,enviada:dia()}},t];
  return[{hora:'',prox:mais(p=='q'?2:3)},t]}
 export const respondeu=l=>l.etapa=='contato'?mover(l,'respondeu'):[{prox:dia(),hora:''},'A pessoa respondeu'];
-export function numeros(L){const C=L.filter(l=>l.marcos?.contato),q=k=>C.filter(l=>l.marcos[k]).length;return{contatados:C.length,responderam:q('respondeu'),receberamPrevia:q('enviada'),emFechamento:q('proposta'),fecharam:q('fechado')}}
+export function numeros(L){const C=L.filter(l=>l.marcos?.contato&&!l.antigo),q=k=>C.filter(l=>l.marcos[k]).length;return{contatados:C.length,responderam:q('respondeu'),receberamPrevia:q('enviada'),emFechamento:q('proposta'),fecharam:q('fechado')}}
+// Reconhece quem já está no CRM: mesmo @, mesmo telefone (8 últimos dígitos), mesmo nome ou nome parecido.
+const GEN=new Set('de da do das dos the and salao otica petshop pet shop store clinica barbearia barber barbers barbershop lava jato lavajato estetica automotiva beleza beauty hair studio estudio pizzaria churrascaria hamburgueria floricultura flores papelaria confeitaria cafeteria restaurante academia moveis projetados planejados fortaleza oficial loja auto car detailing detail'.split(' '));
+export const raiz=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const chave=s=>raiz(s).split(' ').filter(p=>p.length>1&&!GEN.has(p));
+export function repetido(L,c,id){const i=limpaInsta(c.insta).toLowerCase(),w=limpaWhats(c.whats).slice(-8),n=raiz(c.nome),k=chave(c.nome),O=L.filter(l=>l.id!=id);
+ const a=O.find(l=>(i&&(l.insta||'').toLowerCase()==i)||(w.length==8&&String(l.whats||'').slice(-8)==w)||(n&&n!='novo negocio'&&raiz(l.nome)==n));if(a)return{l:a,certo:true};
+ const b=k.some(p=>p.length>3)&&n!='novo negocio'&&O.find(l=>{const q=chave(l.nome),[x,y]=k.length<q.length?[k,q]:[q,k];return x.some(p=>p.length>3)&&x.every(p=>y.includes(p))});return b?{l:b,certo:false}:null}

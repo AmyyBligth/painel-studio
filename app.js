@@ -1,4 +1,4 @@
-import {ET,EN,OR,TN,META,PN,dia,hora,agora,passo,falta,pronto,tarefa,doDia,enviadosHoje,novoLead,limpaInsta,limpaWhats,okInsta,okWhats,mover,enviei,respondeu} from './nucleo.js';
+import {ET,EN,OR,TN,META,PN,dia,hora,agora,passo,falta,pronto,tarefa,doDia,enviadosHoje,novoLead,limpaInsta,limpaWhats,okInsta,okWhats,mover,enviei,respondeu,repetido} from './nucleo.js';
 const URL_='https://uotxxzeazazouwulpvxu.supabase.co',KEY='sb_publishable_nafOyqhd8FsrzKzn3eBiuw_ysQAy1kH',GUARDA='painel-manter';
 // Sem "continuar conectado", a sessão some quando o aplicativo é fechado.
 const onde=()=>localStorage.getItem(GUARDA)?localStorage:sessionStorage;
@@ -37,7 +37,7 @@ $('kan').ondragover=e=>{const c=e.target.closest?.('.co');document.querySelector
 $('kan').ondrop=e=>{const c=e.target.closest('.co'),l=L.find(x=>x.id==arr);arr=null;if(c&&l){e.preventDefault();vai(l,c.dataset.e)}};
 $('kan').ondragend=()=>{arr=null;document.querySelectorAll('.co.al').forEach(x=>x.classList.remove('al'))};
 const pc=(a,b)=>b?Math.round(a/b*100)+'%':'–';
-function resultados(){const C=L.filter(l=>l.marcos?.contato),R=l=>!!l.marcos?.respondeu,q=k=>C.filter(l=>l.marcos[k]).length,n=C.length;
+function resultados(){const C=L.filter(l=>l.marcos?.contato&&!l.antigo),R=l=>!!l.marcos?.respondeu,q=k=>C.filter(l=>l.marcos[k]).length,n=C.length;
  const fu=[['Primeiro contato',n],['Responderam',q('respondeu')],['Receberam a prévia',q('enviada')],['Em fechamento',q('proposta')],['Fecharam',q('fechado')]];
  const per=l=>l.envio1?.h==null?null:l.envio1.h<12?'Manhã':l.envio1.h<18?'Tarde':'Noite';
  const gr=(tit,f)=>{const g={};C.forEach(l=>{const k=f(l);if(k){g[k]??=[0,0];g[k][0]++;R(l)&&g[k][1]++}});const x=Object.entries(g).sort((a,b)=>b[1][0]-a[1][0]);return x.length?`<div class="sec"><h3>${tit}</h3><table><thead><tr><th></th><th>Enviadas</th><th>Respostas</th><th>Taxa</th></tr></thead><tbody>${x.map(([k,[a,b]])=>`<tr><td>${E(k)}</td><td>${a}</td><td>${b}</td><td><b>${pc(b,a)}</b></td></tr>`).join('')}</tbody></table></div>`:''};
@@ -81,7 +81,7 @@ $('fi').addEventListener('change',e=>{const k=e.target.dataset.k,l=at();if(!k||!
  if(k=='whats')v=limpaWhats(v);
  if(k=='valor')v=+v.replace(/\./g,'').replace(',','.').replace(/[^\d.]/g,'')||0;
  if(k=='nome'&&!v)return;
- grava(l.id,{[k]:v});const y=$('dl').scrollTop;setTimeout(()=>{const f=document.activeElement?.id;tudo();$('dl').scrollTop=y;f&&$(f)?.focus()})});
+ grava(l.id,{[k]:v});if(['nome','insta','whats'].includes(k)&&v){const r=repetido(L,{[k]:v},l.id);r&&aviso(`${r.certo?'Atenção, já existe':'Confira, parece com'}: ${r.l.nome} (${EN[r.l.etapa]})`)}const y=$('dl').scrollTop;setTimeout(()=>{const f=document.activeElement?.id;tudo();$('dl').scrollTop=y;f&&$(f)?.focus()})});
 async function ia(){const l=at(),p=passo(l);if(!l.detalhe){aviso('Preencha antes o detalhe real do perfil.');return $('c-detalhe').focus()}
  copia(`Escreva UMA mensagem de prospecção em português do Brasil para um negócio local. Passo: ${PN[p]}.
 Regras: comece exatamente com {saudacao} (o sistema troca por bom dia, boa tarde ou boa noite) seguido de "Tudo bem?" quando couber; até 60 palavras; tom de conversa, educado, leve, sem formalidade de propaganda; use o detalhe real; ofereça a prévia de site sem custo; termine com uma pergunta que dê para responder só "pode". Quem fala é o Amity Luna Studio, use "a gente". Não invente fatos, números, resultados nem elogios além dos dados. Sem link, preço, reunião, emoji, hashtag ou crítica ao negócio. Responda só com o texto da mensagem.
