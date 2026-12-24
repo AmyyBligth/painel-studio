@@ -11,10 +11,11 @@ const db = {
   todos: async () => (ok(await sb.from('leads').select('id,d').limit(2000)) ?? []).map((r) => ({ ...r.d, id: r.id })),
   um: async (id: string) => { const r = ok(await sb.from('leads').select('id,d').eq('id', id).maybeSingle()); return r && { ...r.d, id: r.id } },
   muda: async (id: string, p: unknown) => ok(await sb.rpc('muda_lead', { p_id: id, p })),
+  modelos: async () => Object.fromEntries((ok(await sb.from('estudo').select('d').like('id', 'm-%')) ?? []).map((r) => [r.d.k, r.d.t])),
   novo: async (id: string, d: unknown) => ok(await sb.from('leads').insert({ id, d })),
 }
 const handler = createMcpHandler(() => {
-  const s = new McpServer({ name: 'crm-amity-luna', version: '1.0.0' }, { instructions: INSTRUCOES })
+  const s = new McpServer({ name: 'crm-amity-luna', version: '1.1.0' }, { instructions: INSTRUCOES })
   ferramentas(s, z, db)
   return s
 })
