@@ -53,6 +53,8 @@ async function copia(t,m){try{await navigator.clipboard.writeText(t);aviso(m)}ca
 const LG=matchMedia('(min-width:900px)');LG.onchange=()=>ok&&funil();
 const VIS={frio:l=>l.temp=='frio',morno:l=>l.temp=='morno',quente:l=>l.temp=='quente',parado:CUI[0][2],sem:CUI[1][2],falta:CUI[2][2],hoje:l=>naFila(l)&&l.prox<=dia(),nota:l=>+l.nota>=8,valor:l=>+l.valor>0||+l.mensal>0,ligar:l=>vivo(l)&&okWhats(l.whats),bloq};
 const ORD={prox:()=>0,nota:(a,b)=>(b.nota||0)-(a.nota||0),valor:(a,b)=>(+b.valor||0)-(+a.valor||0),parado:(a,b)=>semMover(b)-semMover(a),novo:(a,b)=>(b.criado||0)-(a.criado||0)};
+// Adiar conta a partir da data marcada, nunca puxa para antes. Domingo vira segunda.
+const adia=(l,n)=>{const d=new Date((l.prox>dia()?l.prox:dia())+'T12:00Z');d.setUTCDate(d.getUTCDate()+n);if(!d.getUTCDay())d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)};
 let lote=[];
 function barraLote(c){lote=$('ft').value=='sem'?c:[];$('lote').hidden=!lote.length;$('lo-n').textContent=lote.length==1?'1 conversa sem data':lote.length+' conversas sem data';if(!$('lo-d').value)$('lo-d').value=mais(1)}
 $('lo-b').onclick=()=>{const n=Math.min(30,Math.max(1,parseInt($('lo-q').value)||3)),d0=$('lo-d').value;if(!d0||d0<dia())return aviso('Escolha uma data de hoje em diante.');const X=[...lote].sort((a,b)=>(b.nota||0)-(a.nota||0));if(!confirm(`Marcar ${X.length} conversas, ${n} por dia, a partir de ${br(d0)}?`))return;
@@ -142,7 +144,7 @@ function ficha(){const l=at();if(!l){$('dl').open&&$('dl').close();return}const 
  c('vf',()=>{const d=mais(90);muda(at(),{prox:d,motivo:'Não é o momento'},'Voltar a falar em '+br(d))});
  c('pcp',()=>copia(proposta(at()),'Proposta copiada'));c('pen',()=>{const[p,,]=mover(at(),'proposta');muda(at(),p,'Enviado: Proposta',{k:'envio'})});
  c('fe',()=>$('dl').close());c('cp',()=>copia($('tx').value,'Mensagem copiada'));c('en',()=>feito(enviei(at(),can||via(at()))));c('nao',()=>{saiu=null;ficha()});c('rp',()=>muda(at(),...respondeu(at()),{k:'resposta'}));c('de',()=>vai(at(),'perdido',{motivo:'Sem resposta'}));c('vo',()=>{grava(l.id,{msg:'',msgPasso:''});ficha()});c('ia',ia);c('pu',()=>segue());
- $('fi').querySelectorAll('[data-ad]').forEach(b=>b.onclick=()=>{const d=mais(+b.dataset.ad);feito([{prox:d,hora:''},'Adiado para '+br(d)])});
+ $('fi').querySelectorAll('[data-ad]').forEach(b=>b.onclick=()=>{const d=adia(at(),+b.dataset.ad);feito([{prox:d,hora:''},'Adiado para '+br(d)])});
  $('fi').querySelectorAll('[data-sai]').forEach(a=>a.onclick=()=>{if(a.id=='ig')copia($('tx').value,'Mensagem copiada. É só colar.');can=a.id;setTimeout(()=>{if(ab==l.id){saiu=l.id;lig=null;ficha();$('en')?.scrollIntoView({block:'nearest'})}},300)});
  if($('wa')){const u=()=>$('wa').href='https://wa.me/'+l.whats+'?text='+encodeURIComponent($('tx').value);u();$('tx').addEventListener('input',u)}
  if($('tx'))$('tx').onchange=()=>{const t=$('tx').value.replace(/^(Bom dia|Boa tarde|Boa noite)/,'{saudacao}');grava(l.id,{msg:t,msgPasso:p})};
