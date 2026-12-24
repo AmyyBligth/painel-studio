@@ -65,7 +65,7 @@ function ficha(){const l=at();if(!l){$('dl').open&&$('dl').close();return}const 
  ${ca('detalhe','Detalhe real do perfil, em uma frase inteira',l,{a:2,p:'Ex.: Vi o vídeo do polimento do carro preto, o reflexo ficou impressionante.'})}
  ${ca('oferta','O que a prévia mostraria',l,{a:2,p:'Ex.: o cliente toca no carro, escolhe o serviço e o pedido chega pronto para vocês'})}
  <div class="g2">${ca('nome','Nome do negócio',l)}${ca('nicho','Nicho',l,{p:'Ex.: Estética automotiva'})}${ca('bairro','Bairro ou cidade',l)}${ca('decisor','Com quem falo',l)}${ca('insta','Instagram',l,{p:'sem @'})}${ca('whats','WhatsApp',l,{m:'tel',p:'com DDD'})}</div>
- <label class="ck"><input type="checkbox" id="c-waOk" data-k="waOk" ${l.waOk?'checked':''}>Aceitou conversar pelo WhatsApp</label>
+ <label class="ck"><input type="checkbox" id="c-waOk" data-k="waOk" ${l.waOk?'checked':''}>Conversa aberta no WhatsApp</label>
  ${/^https:\/\//.test(l.fonte||'')?`<p><a target="_blank" rel="noopener" href="${E(l.fonte)}">Onde vi o detalhe</a></p>`:''}
  ${ca('notas','Anotações',l,{a:3,p:'O que a pessoa disse, objeções, combinados'})}
  <div><h3>Histórico</h3><ul class="hi">${(l.hist||[]).slice().reverse().map(h=>`<li><span class="mu">${E(br(h.d))} ${E((h.d||'').slice(11))}</span><span>${E(h.t)}</span></li>`).join('')||'<li><span class="mu">Nada ainda</span></li>'}</ul></div>
