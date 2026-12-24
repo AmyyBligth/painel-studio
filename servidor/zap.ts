@@ -1,0 +1,136 @@
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
+import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
+// @ts-ignore modulo em JS
+import { assinado, avanca, confere, ESQUEMA, fichaEnviou, fichaRecebeu, le, motivo, pedido, podeEnviar, podeSozinha, sistema } from './zap.js'
+// @ts-ignore modulo em JS
+import { bloq, dia } from './nucleo.js'
+
+// WhatsApp do CRM. Dois jeitos de entrar: aviso assinado do YCloud, ou o aplicativo com o login da dona.
+const env = (k: string) => (Deno.env.get(k) ?? '').trim()
+// Qual IA usar fica fora do repositorio.
+const MODELO = env('IA_MODELO')
+const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } })
+const H = { 'access-control-allow-origin': 'https://amyybligth.github.io', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'POST', vary: 'origin' }
+const J = (status: number, o: unknown) => new Response(JSON.stringify(o), { status, headers: { ...H, 'content-type': 'application/json' } })
+class Aviso extends Error {}
+const ok = <X>({ data, error }: { data: X; error: { message?: string } | null }) => { if (error) throw new Error('banco: ' + error.message); return data }
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const conversa = async (fone: string) => ok(await sb.from('conversas').select('*').eq('fone', fone).maybeSingle())
+const lead = async (id: string | null) => { const r = id ? ok(await sb.from('leads').select('id,d').eq('id', id).maybeSingle()) : null; return r && { ...r.d, id: r.id } }
+const ultimas = async (fone: string, n = 30) => (ok(await sb.from('mensagens').select('id,de,tipo,texto,quando').eq('fone', fone).order('quando', { ascending: false }).limit(n)) ?? []).reverse()
+const mudaLead = async (id: string, p: unknown) => { if (p) ok(await sb.rpc('muda_lead', { p_id: id, p })) }
+const ajustes = async () => { const cf = (ok(await sb.from('estudo').select('id,d')) ?? []).map((r) => ({ ...r.d, id: r.id })); return { cf, cfg: cf.find((c) => c.id === 'ia') ?? { modo: 'rascunho' } } }
+
+async function gera(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg: unknown) {
+  if (!env('ANTHROPIC_API_KEY')) throw new Aviso('Falta a chave da IA. Veja em Ajustes, WhatsApp e IA.')
+  const r = await new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), timeout: 60_000, maxRetries: 1 }).beta.messages.create({
+    model: MODELO,
+    max_tokens: 8000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA } },
+    system: [{ type: 'text', text: sistema(cf, cfg), cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: pedido(l, M) }],
+  })
+  if (r.stop_reason !== 'end_turn') throw new Aviso('A IA não conseguiu responder esta. Escreva você.')
+  const t = r.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join('')
+  try { return confere(JSON.parse(t)) } catch { throw new Aviso('A IA respondeu fora do formato. Tente de novo.') }
+}
+
+async function envia(fone: string, texto: string, de: 'nos' | 'ia') {
+  const c = await conversa(fone), l = await lead(c?.lead), nao = podeEnviar(c, l, texto)
+  if (nao) throw new Aviso(nao)
+  if (!env('YCLOUD_API_KEY') || !c.nosso) throw new Aviso('O envio ainda não está ligado. Veja em Ajustes, WhatsApp e IA.')
+  let r: Response
+  try {
+    r = await fetch('https://api.ycloud.com/v2/whatsapp/messages/sendDirectly', { method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json', 'x-api-key': env('YCLOUD_API_KEY') }, body: JSON.stringify({ from: '+' + c.nosso, to: '+' + c.fone, type: 'text', text: { body: texto } }) })
+  } catch (e) { console.error('envio', (e as Error).name); throw new Aviso('Não tive confirmação do envio. Confira no celular antes de mandar de novo.') }
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) { console.error('ycloud', r.status, j?.error?.code); throw new Aviso(r.status === 401 || r.status === 403 ? 'O YCloud recusou a chave. Confira em Ajustes.' : motivo(j?.error ?? {})) }
+  // Daqui para frente a mensagem ja saiu: falha de banco nao pode parecer falha de envio.
+  try {
+    ok(await sb.rpc('recebe_mensagem', { p: { id: String(j.id ?? crypto.randomUUID()), wamid: j.wamid ?? null, fone: c.fone, nosso: c.nosso, de, texto, status: j.status ?? 'accepted', quando: new Date().toISOString() } }))
+    await mudaLead(l.id, fichaEnviou(l))
+  } catch (e) { console.error('enviada, mas nao guardei', (e as Error).message) }
+}
+
+// Depois que a pessoa para de digitar, prepara a resposta. So envia sozinha se a dona ligou isso.
+async function pensa(fone: string, id: string) {
+  const { cf, cfg } = await ajustes()
+  if (cfg.modo === 'off' || !env('ANTHROPIC_API_KEY')) return
+  await espera(cfg.modo === 'auto' ? 25_000 : 8_000)
+  const antes = await ultimas(fone)
+  if (antes.at(-1)?.id !== id) return
+  const c = await conversa(fone), l = await lead(c?.lead)
+  if (!c?.ia || c.ignorar || !l || bloq(l)) return
+  const o = await gera(l, antes, cf, cfg)
+  const ult = (await ultimas(fone, 1))[0]
+  if (ult?.id !== id) return
+  const agora = await conversa(fone), regra = (await ajustes()).cfg
+  if (!agora?.ia || agora.ignorar) return
+  if (podeSozinha(regra, agora, o, ult)) {
+    // Conta antes de enviar, para um erro nunca virar repeticao.
+    ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia() }).eq('fone', fone))
+    try { await envia(fone, o.resposta, 'ia'); return } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
+  }
+  ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
+}
+
+async function chegou(req: Request) {
+  const corpo = new Uint8Array(await req.arrayBuffer())
+  if (corpo.length > 1_000_000 || !await assinado(corpo, req.headers.get('ycloud-signature'), env('YCLOUD_WEBHOOK_SECRET'))) return new Response(null, { status: 401 })
+  let e
+  try { e = JSON.parse(new TextDecoder().decode(corpo)) } catch { return new Response(null, { status: 400 }) }
+  const m = le(e)
+  if (!m) return new Response(null, { status: 204 })
+  try {
+    if (m.status && !m.fone) {
+      const q = sb.from('mensagens').select('id,status'), a = ok(await (m.wamid && /^[\w.=+/-]+$/.test(m.wamid) && /^[\w-]+$/.test(m.id) ? q.or(`id.eq."${m.id}",wamid.eq."${m.wamid}"`) : q.eq('id', m.id)).limit(1))?.[0]
+      if (a && avanca(a.status, m.status)) ok(await sb.from('mensagens').update({ status: m.status, erro: m.erro }).eq('id', a.id))
+      return new Response(null, { status: 204 })
+    }
+    const { r, fone, lead: id } = ok(await sb.rpc('recebe_mensagem', { p: m }))
+    if (r === 'nova' && !m.velha && id) {
+      const l = await lead(id)
+      await mudaLead(id, m.de === 'eles' ? fichaRecebeu(l) : fichaEnviou(l))
+      if (m.de === 'eles') EdgeRuntime.waitUntil(pensa(fone, m.id).catch((x) => console.error('ia', x?.status ?? '', x instanceof Aviso ? x.message : x?.name)))
+    }
+    return new Response(null, { status: 204 })
+  } catch (x) { console.error('aviso', (x as Error).message); return new Response(null, { status: 503 }) }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H })
+  if (req.method !== 'POST') return J(405, { erro: 'Método não aceito' })
+  if (req.headers.has('ycloud-signature')) return chegou(req)
+  const au = req.headers.get('authorization') ?? '', chave = req.headers.get('apikey') ?? ''
+  if (!/^Bearer ./.test(au) || !chave) return J(401, { erro: 'Entre no painel de novo.' })
+  const eu = createClient(env('SUPABASE_URL'), chave, { auth: { persistSession: false }, global: { headers: { authorization: au } } })
+  const { data: dona } = await eu.rpc('sou_dono')
+  if (dona !== true) return J(403, { erro: 'Entre no painel de novo.' })
+  const b = await req.json().catch(() => ({})), fone = String(b.fone ?? ''), texto = String(b.texto ?? '').trim()
+  try {
+    if (b.acao === 'estado') return J(200, { envio: !!env('YCLOUD_API_KEY'), aviso: !!env('YCLOUD_WEBHOOK_SECRET'), ia: !!env('ANTHROPIC_API_KEY') })
+    if (b.acao === 'enviar') { await envia(fone, texto, 'nos'); return J(200, { ok: true }) }
+    if (b.acao === 'sugerir') {
+      const c = fone ? await conversa(fone) : null, l = await lead(c ? c.lead : String(b.lead ?? ''))
+      if (!l) throw new Aviso('Primeiro cadastre este número como negócio.')
+      if (bloq(l)) throw new Aviso('Essa pessoa pediu para parar.')
+      const M = c ? await ultimas(fone) : [{ de: 'eles', tipo: 'text', texto: texto.slice(0, 4000) }]
+      if (!M.length || !M.at(-1)!.texto) throw new Aviso('Cole antes o que a pessoa disse.')
+      const { cf, cfg } = await ajustes(), o = await gera(l, M, cf, cfg)
+      if (c) ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone))
+      return J(200, o)
+    }
+    return J(400, { erro: 'Pedido desconhecido' })
+  } catch (e) {
+    if (e instanceof Aviso) return J(422, { erro: e.message })
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return J(422, { erro: 'A IA recusou a chave. Confira em Ajustes.' })
+    if (e instanceof Anthropic.RateLimitError) return J(422, { erro: 'A IA está ocupada. Tente em um minuto.' })
+    if (e instanceof Anthropic.APIError) { console.error('ia', e.status, e.type); return J(422, { erro: 'A IA não respondeu. Confira se há crédito na conta e tente de novo.' }) }
+    console.error((e as Error).message)
+    return J(500, { erro: 'Algo falhou no servidor. Tente de novo.' })
+  }
+})

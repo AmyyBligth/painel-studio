@@ -133,3 +133,23 @@ nav button[aria-current=page]{color:#fff;background:#4a1854}
 @media(max-width:360px){.rit{grid-template-columns:1fr}}
 @media print{header,nav,#to{display:none}}
 .mod .gr>p,.sec>p:has(+details){margin-bottom:12px}
+
+/* Conversas */
+.nv{background:var(--rb);color:#fff;border-radius:11px;min-width:22px;height:22px;padding:0 6px;font-size:13px;line-height:22px;text-align:center;font-weight:700}
+nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6px)}
+.pv{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nao .pv.mu{color:var(--ink);font-weight:600}.sg{color:var(--ro);font-weight:600;font-size:15px}
+#cvs{margin-top:18px;max-width:760px}
+#cx{overflow:hidden}.cxg{display:flex;flex-direction:column;height:100dvh;padding:0 16px max(14px,env(safe-area-inset-bottom));gap:10px}.cxg>*{flex:none}
+.cxg .tt{position:static;padding-bottom:0}.nq{flex-wrap:nowrap;flex:none}
+#cx-a{display:grid;gap:8px}#cx-a:empty,#cx-h:empty{display:none}#cx-a .nt{display:grid;gap:10px;white-space:normal}#cx-a .nt.faz{display:flex}#cx-a .nt select{background:var(--pn)}
+#cx-m{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;background:var(--lf);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:8px}#cx-m>:first-child{margin-top:auto}
+.bl{max-width:84%;border-radius:16px;padding:9px 13px}.bl p{white-space:pre-line;overflow-wrap:anywhere}.bl span{display:block;font-size:13px;margin-top:3px}.el{align-self:flex-start;background:var(--pn);border-bottom-left-radius:5px}.el span{color:var(--mu)}.no{align-self:flex-end;background:var(--hd);color:#fbeaf0;border-bottom-right-radius:5px}.no span{color:#dcc0e2}.no .tarde{color:#ffb3ac}
+.dd{align-self:center;font-size:14px;color:var(--mu)}
+#cx-f{display:grid;gap:8px}#cx-s{font-size:14px}#cx-x{max-height:32dvh;overflow-y:auto}#cx-f .row{flex-wrap:nowrap}#cx-r{flex:1 1 0}#cx-f .row button{flex:none}#cx-h{display:grid;gap:10px}
+.cvb{justify-content:flex-start}.cvb .nv{margin-left:auto}
+.iac{display:grid;gap:10px}.rsp>.iac>button{justify-self:start}.rsp .nt{color:var(--ink)}
+.lig{list-style:none;margin:0;padding:0;width:100%}.lig li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--ln)}
+.aj label{width:100%}.pas{width:100%}.pas ol{margin:0 0 14px;padding-left:22px}.pas li{margin:8px 0}.pas button{margin:8px 0 14px}
+@media(max-width:899px){nav [data-v=guia]{display:none}}
+@media(min-width:900px){.so-cel{display:none!important}nav .nv{position:static;margin-left:auto}.cxg{padding-inline:26px}}
+#cx #to{position:static;transform:none;width:auto;max-width:none}
