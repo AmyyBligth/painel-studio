@@ -29,8 +29,9 @@ const ajustes = async () => { const cf = (ok(await sb.from('estudo').select('id,
 async function geraGratis(sis: string, ped: string) {
   let r: Response | undefined
   // Cada modelo tem a propria cota do dia: se um acabou ou saiu do ar, tenta o seguinte.
-  for (const m of GRATIS) {
-    try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') }, body: JSON.stringify(corpoGemini(sis, ped)) }) } catch (e) { console.error('gemini', m, (e as Error).name); r = undefined; continue }
+  // Os da frente tem pouco tempo: o ultimo e o mais rapido e tem mais paciencia.
+  for (const [i, m] of GRATIS.entries()) {
+    try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(i < GRATIS.length - 1 ? 12_000 : 40_000), headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') }, body: JSON.stringify(corpoGemini(sis, ped)) }) } catch (e) { console.error('gemini', m, (e as Error).name); r = undefined; continue }
     if (r.ok || ![404, 429, 500, 503].includes(r.status)) break
     console.error('gemini', m, r.status)
   }
@@ -154,7 +155,11 @@ Deno.serve(async (req) => {
       if (bloq(l)) throw new Aviso('Essa pessoa pediu para parar.')
       const M = c ? await ultimas(fone) : [{ de: 'eles', tipo: 'text', texto: texto.slice(0, 4000) }]
       if (!M.length || !M.at(-1)!.texto) throw new Aviso('Cole antes o que a pessoa disse.')
+      const ult = M.at(-1)!
+      if (c && ult.de !== 'eles') throw new Aviso('Você já respondeu. Espere a pessoa escrever de novo.')
       const { cf, cfg } = await ajustes(), o = await gera(l, M, cf, cfg)
+      // Se alguem escreveu ou respondeu enquanto a IA pensava, a sugestao ja nasceu velha.
+      if (c && (await ultimas(fone, 1))[0]?.id !== ult.id) throw new Aviso('A conversa andou enquanto a IA pensava. Toque em Sugerir de novo.')
       if (c) ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone))
       return J(200, o)
     }
