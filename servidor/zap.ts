@@ -107,7 +107,14 @@ async function pensa(fone: string, id: string) {
 
 async function chegou(req: Request) {
   const corpo = new Uint8Array(await req.arrayBuffer())
-  if (corpo.length > 1_000_000 || !await assinado(corpo, req.headers.get('ycloud-signature'), env('YCLOUD_WEBHOOK_SECRET'))) return new Response(null, { status: 401 })
+  // Quem copia no celular as vezes traz espaco, aspas ou quebra de linha junto.
+  const cab = req.headers.get('ycloud-signature') ?? '', seg = env('YCLOUD_WEBHOOK_SECRET').replace(/^[\s"']+|[\s"']+$/g, '')
+  if (corpo.length > 1_000_000 || !await assinado(corpo, cab, seg)) {
+    // So o formato, nunca o segredo nem a mensagem.
+    const t = Number(/(?:^|,)\s*t=(\d+)/.exec(cab)?.[1])
+    console.error('assinatura', JSON.stringify({ segredo: seg ? seg.length : 'falta', whsec: seg.startsWith('whsec_'), url: /^https?:/.test(seg), estranho: /[^\w+/=-]/.test(seg), atraso: Math.round(Date.now() / 1000 - t), cab: cab.replace(/=[^,]*/g, (v) => '=' + (v.length - 1)).slice(0, 80) }))
+    return new Response(null, { status: 401 })
+  }
   let e
   try { e = JSON.parse(new TextDecoder().decode(corpo)) } catch { return new Response(null, { status: 400 }) }
   const m = le(e)
