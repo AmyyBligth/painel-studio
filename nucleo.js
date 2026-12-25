@@ -5,6 +5,9 @@ const F=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'nume
 const pt=()=>Object.fromEntries(F.formatToParts(new Date()).map(p=>[p.type,p.value]));
 export const dia=()=>{const p=pt();return`${p.year}-${p.month}-${p.day}`},hora=()=>+pt().hour,agora=()=>{const p=pt();return`${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`};
 export const mais=n=>{const[a,m,d]=dia().split('-').map(Number),x=new Date(Date.UTC(a,m-1,d+n));if(x.getUTCDay()==0)x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
+// Horários espalhados: n conversas, tantas por dia, entre a primeira e a última hora, com intervalos desiguais.
+export function espalha(n,{d,de='09:00',ate='17:30',por=10},sorte=Math.random){const m=h=>{const[a,b]=h.split(':').map(Number);return a*60+b},a=m(de),z=Math.max(a,m(ate)),x=new Date(d+'T12:00Z'),R=[];
+ for(let i=0;i<n;){while(x.getUTCDay()==0)x.setUTCDate(x.getUTCDate()+1);const q=Math.min(por,n-i),p=q>1?(z-a)/(q-1):0;for(let k=0;k<q;k++,i++){const v=Math.round(Math.min(z,Math.max(a,a+k*p+(k&&k<q-1?(sorte()-.5)*p*.6:0))));R.push([x.toISOString().slice(0,10),String(v/60|0).padStart(2,'0')+':'+String(v%60).padStart(2,'0')])}x.setUTCDate(x.getUTCDate()+1)}return R}
 export const saud=()=>{const h=hora();return h>=5&&h<12?'Bom dia':h>=12&&h<18?'Boa tarde':'Boa noite'};
 export const T={
 m1A:'{saudacao}, pessoal da {nome}! Tudo bem?\n\n{detalhe}\n\nAqui é do Amity Luna Studio, a gente cria sites. Queria montar uma prévia para vocês, sem custo: {oferta}.\n\nPosso mandar para vocês verem?',

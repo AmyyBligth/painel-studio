@@ -2,9 +2,9 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { assinado, avanca, cheio, confere, corpoGemini, cumprimenta, ESQUEMA, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeRetomar, podeSozinha, sistema } from './zap.js'
+import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, saiuPeloCelular, sistema, sistemaAg } from './zap.js'
 // @ts-ignore modulo em JS
-import { bloq, dia } from './nucleo.js'
+import { bloq, dia, pronto, PN, passo } from './nucleo.js'
 // @ts-ignore modulo em JS
 import { aparelho, manda, novaChave } from './sinal.js'
 
@@ -45,14 +45,14 @@ async function tentaGratis(m: string, corpo: string, fim: AbortSignal) {
   return t
 }
 // Se o modelo da frente falha ou passa de 2,5 segundos, o seguinte entra junto. Vale quem responder primeiro.
-function geraGratis(sis: string, ped: string) {
+function geraGratis(sis: string, ped: string, esq: unknown = ESQUEMA) {
   const fim = new AbortController()
   return new Promise<string>((res, rej) => {
     let i = 0, vivos = 0
     const lanca = () => {
       if (fim.signal.aborted || i >= GRATIS.length) return
       const m = GRATIS[i++], t = setTimeout(lanca, 2_500); vivos++
-      tentaGratis(m, JSON.stringify(corpoGemini(sis, ped, m)), fim.signal).then((x) => { clearTimeout(t); res(x); fim.abort() }, (e) => {
+      tentaGratis(m, JSON.stringify(corpoGemini(sis, ped, m, esq)), fim.signal).then((x) => { clearTimeout(t); res(x); fim.abort() }, (e) => {
         clearTimeout(t); vivos--
         if (fim.signal.aborted) return
         if (e instanceof Falha && e.segue && i < GRATIS.length) return lanca()
@@ -85,6 +85,20 @@ async function geraCru(l: Record<string, unknown>, M: unknown[], cf: unknown[], 
   if (r.stop_reason !== 'end_turn') throw new Aviso('A IA não conseguiu responder esta. Escreva você.')
   const t = r.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join('')
   try { return confere(JSON.parse(t)) } catch { throw new Aviso('A IA respondeu fora do formato. Tente de novo.') }
+}
+
+// A mensagem agendada ainda faz sentido, depois do que a pessoa escreveu?
+async function julga(l: Record<string, unknown>, M: unknown[], g: unknown, texto: string) {
+  if (!qualIA()) throw new Aviso('sem IA')
+  const ped = pedidoAg(l, M, g, texto)
+  if (qualIA() === 'gratis') return confereAg(JSON.parse(await geraGratis(sistemaAg, ped, ESQUEMA_AG)))
+  const r = await new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), timeout: 60_000, maxRetries: 1 }).beta.messages.create({
+    model: MODELO, max_tokens: 4000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA_AG } },
+    system: sistemaAg, messages: [{ role: 'user', content: ped }],
+  })
+  if (r.stop_reason !== 'end_turn') throw new Aviso('sem resposta')
+  return confereAg(JSON.parse(r.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join('')))
 }
 
 async function envia(fone: string, texto: string, de: 'nos' | 'ia', segue = true) {
@@ -178,6 +192,54 @@ async function precisaDela(c: { fone: string; nome: string | null; avisou?: stri
   } catch (e) { console.error('sinal', (e as Error).message) }
 }
 
+// Mensagens agendadas. Cada uma e reservada antes: duas rondas ao mesmo tempo nunca enviam em dobro.
+type Ag = { id: string; lead: string; quando: string; texto: string; folga: number; estado: string; criado: string; mexeu: string; motivo: string | null }
+async function agenda() {
+  const ja = new Date().toISOString(), velho = new Date(Date.now() - 10 * 60_000).toISOString()
+  const fecha = async (g: Ag, estado: string, motivo: string | null) => ok(await sb.from('agenda').update({ estado, motivo, mexeu: new Date().toISOString() }).eq('id', g.id).eq('estado', 'enviando'))
+  const reserva = async (g: Ag) => (ok(await sb.from('agenda').update({ estado: 'enviando', mexeu: new Date().toISOString() }).eq('id', g.id).eq('estado', g.estado).eq('mexeu', g.mexeu).select('id')) ?? []).length === 1
+  const vez = async (g: Ag, l: { id: string; nome: string }, m: string | null) => { await fecha(g, 'vez', m); await sinaliza({ t: 'Hora de falar com ' + l.nome, c: (m ? m + ' ' : '') + 'A mensagem está pronta. Toque para abrir.', f: 'l:' + l.id }).catch(() => 0) }
+
+  // Parou no meio: nao se sabe se saiu, entao nunca reenvia sozinha.
+  for (const g of ok(await sb.from('agenda').select('*').eq('estado', 'enviando').lte('mexeu', velho).limit(20)) ?? []) await fecha(g, 'vez', 'Não tive confirmação do envio. Confira no celular antes de mandar.')
+
+  const espera_ = ok(await sb.from('agenda').select('*').eq('estado', 'espera').lte('quando', ja).order('quando').limit(8)) ?? []
+  const vez_ = (ok(await sb.from('agenda').select('*').eq('estado', 'vez').gte('folga', 1).lte('quando', ja).order('quando').limit(40)) ?? []).filter((g: Ag) => !g.motivo && Date.parse(g.quando) + g.folga * 60_000 <= Date.now()).slice(0, 8)
+  for (const g of [...espera_, ...vez_] as Ag[]) {
+    if (!await reserva(g)) continue
+    try {
+      const l = await lead(g.lead)
+      if (!l) continue
+      if (bloq(l)) { await fecha(g, 'cancelada', 'A pessoa pediu para parar.'); continue }
+      const texto = pronto(l, g.texto), c = ok(await sb.from('conversas').select('*').eq('lead', g.lead).order('ultima', { ascending: false }).limit(1))?.[0]
+      if (g.estado === 'espera' && g.folga !== 0) { await vez(g, l, null); continue }
+      if (Date.now() - Date.parse(g.quando) - Math.max(0, g.folga) * 60_000 > 6 * 36e5) { await vez(g, l, 'Passou da hora marcada.'); continue }
+      if (!c || c.ignorar || !aberta(c) || !env('YCLOUD_API_KEY')) { await vez(g, l, 'Faz mais de 24 horas que a pessoa não escreve, então o envio é seu.'); continue }
+      if (Date.parse(c.ultima_deles) > Date.parse(g.criado)) {
+        let j
+        try { j = await julga(l, await ultimas(c.fone), g, texto) } catch (e) { console.error('julga', (e as Error).name); j = { decisao: 'perguntar', motivo: 'A pessoa escreveu depois do agendamento, e a IA não conseguiu conferir.' } }
+        if (j.decisao === 'cancelar') { await fecha(g, 'cancelada', j.motivo || 'A conversa andou e a mensagem perdeu o sentido.'); continue }
+        if (j.decisao === 'perguntar') { await vez(g, l, j.motivo || 'Confira se ainda faz sentido.'); continue }
+        // A conversa pode ter andado enquanto a IA pensava.
+        const d = await conversa(c.fone), l2 = await lead(g.lead)
+        if (d?.ultima !== c.ultima || !l2 || bloq(l2) || ['fechado', 'perdido'].includes(l2.etapa) && l2.etapa !== l.etapa) { await vez(g, l, 'A conversa andou agora. Confira antes.'); continue }
+      }
+      try { await envia(c.fone, texto, 'nos') } catch (e) { if (!(e instanceof Aviso)) throw e; await vez(g, l, e.message); continue }
+      await fecha(g, 'enviada', null)
+    } catch (e) { console.error('agenda', (e as Error).message) }
+  }
+
+  // Negocios com horario marcado hoje: avisa na hora, uma vez por horario.
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' }).format(new Date())
+  const F = (ok(await sb.from('leads').select('id,d').eq('d->>prox', dia())) ?? []).filter((r) => r.d.hora && r.d.hora <= hm && !bloq(r.d) && r.d.avisado !== r.d.prox + ' ' + r.d.hora).slice(0, 20)
+  const min = (h: string) => +h.slice(0, 2) * 60 + +h.slice(3, 5)
+  for (const r of F) {
+    ok(await sb.rpc('muda_lead', { p_id: r.id, p: { avisado: r.d.prox + ' ' + r.d.hora } }))
+    // Horario ja passado ha muito tempo nao vira uma chuva de avisos.
+    if (min(hm) - min(r.d.hora) <= 30) await sinaliza({ t: 'Hora de falar com ' + r.d.nome, c: r.d.acao || (PN[passo(r.d)] ? PN[passo(r.d)] + ': a mensagem está pronta. Toque para abrir.' : 'Toque para abrir a ficha.'), f: 'l:' + r.id }).catch(() => 0)
+  }
+}
+
 // Quem escreveu e ainda nao tem ficha ganha uma, ligada a conversa.
 async function cadastra(c: { fone: string; chave: string; nome: string | null }) {
   const id = 'w' + (c.chave ?? c.fone), d = fichaNova(c)
@@ -262,7 +324,7 @@ async function chegou(req: Request) {
     const { r, fone, lead: id } = ok(await sb.rpc('recebe_mensagem', { p: m }))
     if (r === 'nova' && !m.velha) {
       const l = await lead(id)
-      if (l) await mudaLead(id, m.de === 'eles' ? fichaRecebeu(l) : fichaEnviou(l))
+      if (l) await mudaLead(id, m.de === 'eles' ? fichaRecebeu(l) : m.celular && saiuPeloCelular(l) || fichaEnviou(l))
       if (m.de === 'eles') EdgeRuntime.waitUntil(pensa(fone, m.id, m.audio ? escuta(m.id, m.audio).catch((x) => console.error('audio', x instanceof Aviso ? x.message : x?.name)) : Promise.resolve()).catch((x) => console.error('ia', x?.status ?? '', x instanceof Aviso ? x.message : x?.name)))
     }
     return new Response(null, { status: 204 })
@@ -275,7 +337,8 @@ Deno.serve(async (req) => {
   if (req.headers.has('ycloud-signature')) return chegou(req)
   if (req.headers.has('x-ronda')) {
     if (ok(await sb.rpc('confere_ronda', { p: req.headers.get('x-ronda') })) !== true) return new Response(null, { status: 401 })
-    EdgeRuntime.waitUntil(ronda().catch((x) => console.error('ronda', x?.message)))
+    const q = await req.json().catch(() => ({}))
+    EdgeRuntime.waitUntil((q?.agenda ? agenda() : ronda()).catch((x) => console.error('ronda', x?.message)))
     return new Response(null, { status: 202 })
   }
   const au = req.headers.get('authorization') ?? '', chave = req.headers.get('apikey') ?? ''
