@@ -185,3 +185,4 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 .bl.ag_{background:none;border:2px dashed var(--li);color:var(--ink)}.bl.ag_ span{color:var(--mu)}.ag_ .lk{min-height:44px;font-size:15px}
 @media(max-width:420px){#cx-f .row{gap:6px}#cx-f>.row>button:not(.qd){padding-inline:10px}}
 #cx-g .qo{flex-wrap:wrap}#cx-g .qo input{flex:1 1 120px;min-width:120px}#cx-g .qo button{flex:1 1 100%}
+.cvb:not([hidden]){margin:14px 0 18px}

@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg } from './zap.js'
+import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg, EV_NOMES, EVENTOS } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia, pronto, PN, passo } from './nucleo.js'
 // @ts-ignore modulo em JS
@@ -321,11 +321,34 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   if (o.aviso && !o.ficha.pessoal && o.acao !== 'parar') await precisaDela(agora, l?.nome, o.aviso)
 }
 
+// Deixa o YCloud pronto para mandar as conversas antigas. So acrescenta avisos, nunca tira.
+async function preparaHistorico() {
+  if (!env('YCLOUD_API_KEY')) throw new Aviso('Falta a chave do YCloud.')
+  const cab = { 'content-type': 'application/json', 'x-api-key': env('YCLOUD_API_KEY') }, base = 'https://api.ycloud.com/v2/webhookEndpoints'
+  const pede = async (u: string, o = {}) => {
+    const r = await fetch(u, { ...o, headers: cab, signal: AbortSignal.timeout(20_000) }), j = await r.json().catch(() => ({}))
+    // Nunca o corpo: a resposta traz o segredo do aviso.
+    if (!r.ok) console.error('ycloud avisos', r.status, String(j?.error?.code ?? '').slice(0, 60))
+    return r.ok ? j : null
+  }
+  const lista = await pede(base + '?limit=100')
+  if (!lista) throw new Aviso('O YCloud não respondeu. Tente de novo.')
+  const w = (lista.items ?? []).find((x: { url?: string }) => x.url?.replace(/\/+$/, '') === env('SUPABASE_URL') + '/functions/v1/zap')
+  if (!w) throw new Aviso('Não achei o endereço do CRM no YCloud.')
+  const tem = (x: { enabledEvents?: string[] } | null) => EVENTOS.every((e) => x?.enabledEvents?.includes(e))
+  let fim = w
+  if (!tem(w) || !w.enabledEvents.includes(EV_NOMES)) for (const extra of [[EV_NOMES], []]) {
+    const r = await pede(base + '/' + encodeURIComponent(w.id), { method: 'PATCH', body: JSON.stringify({ enabledEvents: [...new Set([...(w.enabledEvents ?? []), ...EVENTOS, ...extra])] }) })
+    if (r) { fim = r; break }
+  }
+  return { pronto: tem(fim) && fim.status !== 'disabled', nomes: !!fim.enabledEvents?.includes(EV_NOMES), estado: fim.status ?? '', avisos: fim.enabledEvents ?? [] }
+}
+
 async function chegou(req: Request) {
   const corpo = new Uint8Array(await req.arrayBuffer())
   // Quem copia no celular as vezes traz espaco, aspas ou quebra de linha junto.
   const cab = req.headers.get('ycloud-signature') ?? '', seg = env('YCLOUD_WEBHOOK_SECRET').replace(/^[\s"']+|[\s"']+$/g, '')
-  if (corpo.length > 1_000_000 || !await assinado(corpo, cab, seg)) {
+  if (corpo.length > 4_000_000 || !await assinado(corpo, cab, seg)) {
     // So o formato, nunca o segredo nem a mensagem.
     const t = Number(/(?:^|,)\s*t=(\d+)/.exec(cab)?.[1])
     console.error('assinatura', JSON.stringify({ segredo: seg ? seg.length : 'falta', whsec: seg.startsWith('whsec_'), url: /^https?:/.test(seg), estranho: /[^\w+/=-]/.test(seg), atraso: Math.round(Date.now() / 1000 - t), cab: cab.replace(/=[^,]*/g, (v) => '=' + (v.length - 1)).slice(0, 80) }))
@@ -336,6 +359,10 @@ async function chegou(req: Request) {
   const m = le(e)
   if (!m) return new Response(null, { status: 204 })
   try {
+    if (m.nomes) {
+      for (let i = 0; i < m.nomes.length; i += 1000) ok(await sb.rpc('guarda_nomes', { p: m.nomes.slice(i, i + 1000) }))
+      return new Response(null, { status: 204 })
+    }
     if (m.status && !m.fone) {
       const q = sb.from('mensagens').select('id,status'), a = ok(await (m.wamid && /^[\w.=+/-]+$/.test(m.wamid) && /^[\w-]+$/.test(m.id) ? q.or(`id.eq."${m.id}",wamid.eq."${m.wamid}"`) : q.eq('id', m.id)).limit(1))?.[0]
       if (a && avanca(a.status, m.status)) ok(await sb.from('mensagens').update({ status: m.status, erro: m.erro }).eq('id', a.id))
@@ -358,6 +385,7 @@ Deno.serve(async (req) => {
   if (req.headers.has('x-ronda')) {
     if (ok(await sb.rpc('confere_ronda', { p: req.headers.get('x-ronda') })) !== true) return new Response(null, { status: 401 })
     const q = await req.json().catch(() => ({}))
+    if (q?.historico) { try { return J(200, await preparaHistorico()) } catch (x) { return J(422, { erro: x instanceof Aviso ? x.message : 'falhou' }) } }
     EdgeRuntime.waitUntil((q?.agenda ? agenda() : ronda()).catch((x) => console.error('ronda', x?.message)))
     return new Response(null, { status: 202 })
   }
@@ -383,6 +411,15 @@ Deno.serve(async (req) => {
       const q = sb.from('celulares').delete()
       ok(await (b.todos === true ? q.neq('endpoint', '') : q.eq('endpoint', String(b.endpoint ?? ''))))
       return J(200, { ok: true })
+    }
+    if (b.acao === 'historico') { const { pronto, nomes } = await preparaHistorico(); return J(200, { pronto, nomes }) }
+    if (b.acao === 'importar') {
+      if (!/^\d{10,15}$/.test(fone) || !Array.isArray(b.msgs) || !b.msgs.length || b.msgs.length > 500) throw new Aviso('Não consegui ler este arquivo.')
+      const msgs = b.msgs.map((m: Record<string, unknown>) => ({ de: m?.de === 'eles' ? 'eles' : 'nos', texto: String(m?.texto ?? '').slice(0, 8000), quando: new Date(String(m?.quando)), n: Number(m?.n) || 0 })).filter((m: { quando: Date }) => !isNaN(+m.quando))
+      if (!msgs.length) throw new Aviso('Não consegui ler este arquivo.')
+      const r = ok(await sb.rpc('importa_mensagens', { p_fone: fone, p_nome: String(b.nome ?? '').slice(0, 200), p_msgs: msgs }))
+      if (r.r === 'ignorada') throw new Aviso('Esta conversa está em "Fora do CRM". Toque em "Voltar a mostrar" antes.')
+      return J(200, { novas: r.novas, fone: r.fone })
     }
     if (b.acao === 'enviar') { await envia(fone, texto, 'nos'); return J(200, { ok: true }) }
     if (b.acao === 'sugerir') {

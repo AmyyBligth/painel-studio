@@ -8,12 +8,16 @@ export function texto(m){const t=m.type,x=m[t]||{};
  if(t=='reaction')return x.emoji?`Reagiu com ${x.emoji}`:'Tirou a reação';
  return`[${NOME[t]||'Mensagem que só abre no celular'}]${x.caption?' '+x.caption:''}`}
 // Traduz o aviso do YCloud para uma mensagem nossa. Volta null para o que não interessa.
-export function le(e){const T=e?.type,q=m=>m.sendTime||m.createTime||e.createTime,base=(m,deles)=>({id:String(m.id||m.wamid||''),wamid:m.wamid||null,fone:num(deles?m.from:m.to),nosso:num(deles?m.to:m.from)||null,nome:deles?(m.customerProfile?.name||m.customerProfile?.username||null):null,de:deles?'eles':'nos',tipo:String(m.type||'text'),texto:texto(m).slice(0,8000),quando:q(m),...(deles&&['audio','voice'].includes(m.type)&&/^https:\/\/([\w-]+\.)*ycloud\.com\//.test(m[m.type]?.link||'')?{audio:m[m.type].link}:{}),...(deles?{}:{status:m.status||'sent'})});
+export function le(e){const T=e?.type;
+ if(T=='whatsapp.smb.app.state.sync'){const N=(e.whatsappSmbAppStateSync?.stateSync||[]).filter(x=>x?.action!='remove').map(x=>({fone:num(x.contact?.phoneNumber),nome:String(x.contact?.fullName||x.contact?.firstName||'').trim().slice(0,200)})).filter(x=>/^\d{8,20}$/.test(x.fone)&&x.nome);return N.length?{nomes:N}:null}
+ const q=m=>m.sendTime||m.createTime||e.createTime,base=(m,deles)=>({id:String(m.id||m.wamid||''),wamid:m.wamid||null,fone:num(deles?m.from:m.to),nosso:num(deles?m.to:m.from)||null,nome:deles?(m.customerProfile?.name||m.customerProfile?.username||null):null,de:deles?'eles':'nos',tipo:String(m.type||'text'),texto:texto(m).slice(0,8000),quando:q(m),...(deles&&['audio','voice'].includes(m.type)&&/^https:\/\/([\w-]+\.)*ycloud\.com\//.test(m[m.type]?.link||'')?{audio:m[m.type].link}:{}),...(deles?{}:{status:m.status||'sent'})});
  let m=null;if(T=='whatsapp.inbound_message.received'&&e.whatsappInboundMessage)m=base(e.whatsappInboundMessage,true);
  else if(T=='whatsapp.smb.message.echoes'&&e.whatsappMessage)m={...base(e.whatsappMessage,false),celular:true};
  else if(T=='whatsapp.smb.history'&&(e.whatsappInboundMessage||e.whatsappMessage))m={...(e.whatsappInboundMessage?base(e.whatsappInboundMessage,true):base(e.whatsappMessage,false)),velha:true};
  else if(T=='whatsapp.message.updated'&&e.whatsappMessage){const w=e.whatsappMessage;return{status:w.status,id:w.id||'',wamid:w.wamid||null,erro:w.status=='failed'?motivo(w):null}}
  return m&&/^\d{8,20}$/.test(m.fone)&&m.id?m:null}
+// Avisos que o YCloud precisa mandar para o CRM receber tudo, inclusive o que já passou.
+export const EVENTOS=['whatsapp.inbound_message.received','whatsapp.message.updated','whatsapp.smb.message.echoes','whatsapp.smb.history'],EV_NOMES='whatsapp.smb.app.state.sync';
 export const motivo=w=>{const c=String(w?.whatsappApiError?.code||w?.errorCode||'');return({131047:'Passaram 24 horas desde a última mensagem da pessoa.',131026:'O WhatsApp não conseguiu entregar para esse número.',131049:'O WhatsApp segurou esta mensagem para não incomodar a pessoa.',131042:'Falta resolver a forma de pagamento no YCloud.'})[c]||('O WhatsApp recusou o envio'+(c?' (código '+c.slice(0,12)+')':'')+'.')};
 const PESO={accepted:0,sent:1,delivered:2,read:3};
 // Um aviso atrasado não pode fazer "lida" voltar para "enviada".
