@@ -43,7 +43,8 @@ const cuidar=()=>{const x=CUI.map(([k,n,f])=>[k,n,L.filter(f).length]).filter(c=
 const ritmoHoje=()=>{const o=ritmo(L);return Object.values(o).some(Boolean)?`<ul class="rit">${Object.entries(RIT).map(([k,[n,m]])=>`<li><span>${n}</span><b class="${o[k]>m?'tarde':''}">${o[k]} de ${m}</b></li>`).join('')}</ul>`:''};
 // O que a IA fez hoje e quem ela passou para a dona.
 const S_=(t,X)=>X.length?`<section class="gr"><h3>${t}<span>${X.length}</span></h3><ul class="li">${X.map(itemC).join('')}</ul></section>`:'';
-const iaHoje=()=>{const V=C.filter(c=>!c.ignorar),A=V.filter(c=>c.autos_dia==dia()&&c.autos>0).length,Q=V.filter(c=>c.aviso&&esperaC(c));return(A?`<p class="iah">${ic('conversas')}<span>A IA respondeu <b>${A==1?'1 pessoa':A+' pessoas'}</b> hoje.</span></p>`:'')+S_('A IA chamou você',Q)+S_('Para conferir',V.filter(c=>c.novas>0&&!c.aviso&&c.autos>0))};
+const iaHoje=()=>{const cv_=cel==='pode'&&!localStorage.getItem('painel-cel-nao')?`<div class="nt faz cel"><span><b>Quer um aviso no celular quando a IA te chamar?</b></span><button class="p" data-cel="1">Ligar</button><button data-cel="nao">Agora não</button></div>`:'';return cv_+iaHoje_()};
+const iaHoje_=()=>{const V=C.filter(c=>!c.ignorar),A=V.filter(c=>c.autos_dia==dia()&&c.autos>0).length,Q=V.filter(c=>c.aviso&&esperaC(c));return(A?`<p class="iah">${ic('conversas')}<span>A IA respondeu <b>${A==1?'1 pessoa':A+' pessoas'}</b> hoje.</span></p>`:'')+S_('A IA chamou você',Q)+S_('Para conferir',V.filter(c=>c.novas>0&&!c.aviso&&c.autos>0))};
 const caixa=()=>{const C=cobrancas(L);return C.length?`<section class="gr"><h3>Mensalidades e domínios<span>${C.length}</span></h3><ul class="li">${C.map(({l,t,v,mes})=>`<li class="an"><div><b>${E(l.nome)}</b><span class="${v<dia()?'tarde':'mu'}">${t=='mensal'?`${reais(l.mensal)}, ${v<dia()?'venceu':'vence'} em ${br(v)}`:`Domínio ${v<dia()?'venceu':'vence'} em ${br(v)}`}</span></div>${t=='mensal'?`<button data-pg="${E(l.id)}" data-mes="${mes}">Recebi</button>`:`<button data-ab="${E(l.id)}">Abrir</button>`}</li>`).join('')}</ul></section>`:''};
 $('v-hoje').addEventListener('click',e=>{const v=e.target.closest('[data-cv]');if(v)return conversa(v.dataset.cv);const f=e.target.closest('[data-ft]'),g=e.target.closest('[data-pg]');if(f){$('ft').value=f.dataset.ft;$('bu').value='';etp='';vw='funil';location.hash=vw;tudo();scrollTo(0,0)}if(g){const l=L.find(x=>x.id==g.dataset.pg),m=g.dataset.mes;l&&muda(l,{pago:m},`Mensalidade de ${m.slice(5)}/${m.slice(0,4)} recebida: ${reais(l.mensal)}`,{k:'caixa'})}});
 function hoje(){const G=gruposHoje(),n=G.reduce((s,g)=>s+g[1].length,0),feitas=L.filter(l=>(l.hist||[]).some(h=>h.d?.startsWith(dia())&&FEZ.has(tipo(h)))).length,ds={};
@@ -232,6 +233,22 @@ $('cx').onclose=()=>{document.body.append($('to'));fo=null;M=[];rasc='';$('cx-x'
 const bc=l=>{const c=C.find(x=>x.lead==l.id&&!x.ignorar);return c?`<button id="ccv" class="cvb">${ic('conversas')}<span>Ver conversa no WhatsApp</span>${c.novas?`<b class="nv">${c.novas}</b>`:''}</button>`:''};
 const iaCaixa=l=>{const f=iaF.id==l.id?iaF:{q:'',r:'',av:''};return`<div class="iac"><label>Pedir uma resposta para a IA<textarea id="ia-q" rows="2" maxlength="4000" placeholder="Cole aqui o que a pessoa disse">${E(f.q)}</textarea></label><button id="ia-g" class="p" ${f.p?'disabled':''}>${f.p?'Pensando…':'Sugerir resposta'}</button>${f.av?`<p class="nt">${E(f.av)}</p>`:''}${f.r?`<textarea id="ia-r" rows="4" aria-label="Resposta sugerida">${E(f.r)}</textarea><div class="row"><button id="ia-c">Copiar</button>${l.waOk&&okWhats(l.whats)?`<a class="bt" id="ia-w" ${ALVO} rel="noopener" href="${E(waL(l,f.r))}">Abrir no WhatsApp</a>`:''}</div>`:''}</div>`};
 async function iaPede(l){const q=$('ia-q').value.trim();if(!q)return aviso('Cole antes o que a pessoa disse.');const me=iaF={id:l.id,q,r:'',av:'',p:true};document.activeElement?.blur();ab2.rp=true;ficha();try{const o=await zap('sugerir',{lead:l.id,texto:q});if(iaF==me)iaF={id:l.id,q,r:o.resposta,av:o.aviso}}catch(e){if(iaF==me)iaF={id:l.id,q,r:'',av:e.message}}if(ab==l.id){const y=$('dl').scrollTop;ficha();$('dl').scrollTop=y}}
+// Aviso no celular. cel: nao (o navegador não tem), negado, pode, sim.
+let cel='nao',alvo='';const temCel=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+const bytes=k=>Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const inscrito=async()=>(await(await navigator.serviceWorker.getRegistration('./'))?.pushManager.getSubscription())||null;
+function celTela(){const T_={sim:['Este aparelho avisa quando a IA precisa de você.','Desligar avisos'],pode:['Receba um aviso neste aparelho quando a IA precisar de você. Mensagem comum não avisa.','Ligar avisos'],negado:['Os avisos estão bloqueados. Libere nas configurações do celular, em Notificações deste aplicativo, e volte aqui.',''],nao:['Este navegador não recebe avisos. No celular, use o aplicativo instalado pelo Chrome.','']}[cel];$('ce-t').textContent=T_[0];$('ce-b').textContent=T_[1];$('ce-b').hidden=!T_[1]}
+async function celVe(){try{if(!temCel())cel='nao';else if(Notification.permission=='denied')cel='negado';else{const s=Notification.permission=='granted'?await inscrito():null;cel=s?'sim':'pode';if(s)await zap('celular',{aparelho:s.toJSON()})}}catch(e){console.warn(e)}celTela();ok&&hoje()}
+async function celLiga(){if(celLiga.x)return;celLiga.x=true;$('ce-b').disabled=true;try{if(await Notification.requestPermission()!='granted'){aviso('Sem a permissão do celular, o aviso não chega.');return}
+ const{chave}=await zap('celular_chave');await navigator.serviceWorker.register('sw.js',{scope:'./'});const r=await navigator.serviceWorker.ready,k=bytes(chave);let s=await r.pushManager.getSubscription();
+ if(s&&String(new Uint8Array(s.options.applicationServerKey||[]))!=String(k)){await s.unsubscribe();s=null}
+ s??=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});await zap('celular',{aparelho:s.toJSON(),teste:true});aviso('Avisos ligados. Mandei um de teste.')}catch(e){console.warn(e);aviso(e.name=='Error'?e.message:'Não consegui ligar os avisos. Tente de novo.')}finally{celLiga.x=false;$('ce-b').disabled=false;await celVe()}}
+async function celDesliga(todos){try{const s=temCel()?await inscrito():null;if(s||todos)await zap('celular_fim',{endpoint:s?.endpoint||'',todos:!!todos});await s?.unsubscribe()}catch(e){console.warn(e);return false}return true}
+$('ce-b').onclick=async()=>{if(cel!='sim')return celLiga();aviso(await celDesliga()?'Avisos desligados neste aparelho':'Não consegui desligar. Tente de novo.');celVe()};
+$('v-hoje').addEventListener('click',e=>{const b=e.target.closest('[data-cel]');if(!b)return;if(b.dataset.cel=='nao'){localStorage.setItem('painel-cel-nao','1');hoje();aviso('Dá para ligar depois, em Ajustes.')}else celLiga()});
+// Tocou no aviso: abre direto na conversa.
+function vaiAlvo(){if(!alvo||!ok)return;const f=alvo;alvo='';if(C.some(c=>c.fone==f&&!c.ignorar))conversa(f)}
+if(temCel())navigator.serviceWorker.addEventListener('message',async e=>{const f=e.data?.abre;if(!ok||f===undefined)return;await busca();if(/^\d{8,15}$/.test(f)){alvo=f;vaiAlvo()}else ir('conversas')});
 // Ajustes da IA
 function iaTela(){const c=cfgIA();$('ia-m').value=c.modo||'rascunho';$('ia-b').value=c.base||'';$('ia-rt').checked=!!c.retomar;$('zu').textContent=URL_+'/functions/v1/zap'}
 async function estado(){try{ez=await zap('estado')}catch(e){ez=null;return $('zk').innerHTML='<li><span>Não consegui conferir as ligações.</span></li>'}$('zk').innerHTML=[['Receber mensagens',ez.aviso],['Enviar mensagens',ez.envio],[ez.gratis?'IA (versão grátis)':'IA',ez.ia]].map(([n,v])=>`<li><span>${n}</span><b class="${v?'':'mu'}">${v?'Ligado':'Falta a chave'}</b></li>`).join('');lista()}
@@ -261,7 +278,7 @@ $('novo').onclick=async()=>{if(!ok)return;const id='l'+Date.now().toString(36),d
 function tudo(){const nv=C.filter(c=>!c.ignorar&&c.novas>0).length;for(const[k]of VW)$('v-'+k).hidden=!ok&&k!='guia'&&k!='ajustes'||k!=vw;$('nav').innerHTML=VW.map(([k,n])=>`<button data-v="${k}" ${k==vw?'aria-current="page"':''}>${ic(k)}<span>${n}</span>${k=='conversas'&&nv?`<b class="nv">${nv}<span class="so"> para ler</span></b>`:''}</button>`).join('');if(ok){hoje();funil();resultados();mensagens();lista();chat();if(ab)ficha()}}
 $('nav').onclick=e=>{const v=e.target.closest('[data-v]')?.dataset.v;if(v)ir(v)};
 const ir=v=>{vw=v;location.hash=v;tudo();scrollTo(0,0)};document.body.addEventListener('click',e=>{const b=e.target.closest('[data-ir]');b&&ir(b.dataset.ir)});
-const rota=()=>{const h=location.hash.slice(1);if(VW.some(v=>v[0]==h)&&h!=vw){vw=h;tudo()}};addEventListener('hashchange',rota);
+const rota=()=>{let h=location.hash.slice(1);const f=/^c-(\d{8,15})$/.exec(h);if(f){alvo=f[1];h='conversas';history.replaceState(null,'','#conversas');vaiAlvo()}if(VW.some(v=>v[0]==h)&&h!=vw){vw=h;tudo()}};addEventListener('hashchange',rota);
 
 let canal,busy;
 async function busca(){if(busy)return busy;return busy=(async()=>{try{
@@ -281,11 +298,11 @@ $('fl').onsubmit=async e=>{e.preventDefault();const em=$('l-em').value.trim(),se
  $('l-ma').checked?localStorage.setItem(GUARDA,'1'):localStorage.removeItem(GUARDA);
  const{error}=await sb.auth.signInWithPassword({email:em,password:se});if(error)return falha(error.status==400?'E-mail ou senha não conferem.':error.status==429?'Muitas tentativas. Espere alguns minutos.':'Não consegui entrar. Confira a internet.');
  $('l-se').value='';await entra()}catch(x){console.warn(x);falha('Não consegui conectar. Confira a internet.')}finally{$('lb').disabled=false}};
-function fora(){canal&&sb.removeChannel(canal);canal=null;L=[];N=[];CF=[];aplica();lote=[];ok=false;ab=null;$('dl').open&&$('dl').close();for(const i of['v-hoje','eta','kan','res','nl','fi','mod','im-t'])$(i).innerHTML='';$('nt').value='';C=[];M=[];fo=null;ez=null;iaF={};$('cx').open&&$('cx').close();$('cvs').innerHTML='';$('cx-x').value='';for(const i of['cx-t','cx-a','cx-m','cx-h','zk'])$(i).innerHTML='';$('ia-b').value='';$('lzk').hidden=true;$('lzc').textContent='';$('app').hidden=true;$('login').hidden=false;$('to').hidden=true}
+function fora(){canal&&sb.removeChannel(canal);canal=null;L=[];N=[];CF=[];aplica();lote=[];ok=false;ab=null;$('dl').open&&$('dl').close();for(const i of['v-hoje','eta','kan','res','nl','fi','mod','im-t'])$(i).innerHTML='';$('nt').value='';C=[];M=[];fo=null;ez=null;cel='nao';iaF={};$('cx').open&&$('cx').close();$('cvs').innerHTML='';$('cx-x').value='';for(const i of['cx-t','cx-a','cx-m','cx-h','zk'])$(i).innerHTML='';$('ia-b').value='';$('lzk').hidden=true;$('lzc').textContent='';$('app').hidden=true;$('login').hidden=false;$('to').hidden=true}
 async function entra(){const{data:{session:s}}=await sb.auth.getSession();if(!s)return fora();
  const{data,error}=await sb.rpc('sou_dono');if(error){fora();return falha('Não consegui conferir seu acesso. Tente de novo.')}
  if(data!==true){await sb.auth.signOut({scope:'local'});fora();return falha('Esta conta não tem acesso ao painel.')}
- $('login').hidden=true;$('app').hidden=false;$('s-em').value=s.user.email||'';rota();tudo();luz();await busca();iaTela();estado();
+ $('login').hidden=true;$('app').hidden=false;$('s-em').value=s.user.email||'';rota();tudo();luz();await busca();iaTela();vaiAlvo();estado();celVe();
  await sb.realtime.setAuth();canal=sb.channel('painel').on('postgres_changes',{event:'*',schema:'public'},logo).subscribe()}
 sb.auth.onAuthStateChange(e=>{if(e=='SIGNED_OUT')setTimeout(fora,0)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ok)busca()});
@@ -295,6 +312,7 @@ $('lzn').onclick=async()=>{if(!$('lzd').hidden&&!confirm('A chave atual para de 
 $('lzd').onclick=async()=>{if(!confirm('Desligar a Luz? Ela perde o acesso na hora, e para voltar é preciso criar uma chave nova.'))return;const{error}=await sb.rpc('apaga_chave_luz');if(error)return erro(error);$('lzk').hidden=true;$('lzc').textContent='';luz();aviso('Luz desligada')};
 $('lzb').onclick=()=>copia($('lzc').textContent,'Chave copiada');$('lze').onclick=()=>copia($('lzu').textContent,'Endereço copiado');
 $('fs').onsubmit=async e=>{e.preventDefault();const{error}=await sb.auth.updateUser({password:$('s-n').value});$('s-e').hidden=!error;if(error)return $('s-e').textContent=/reauth|recent/i.test(error.code||error.message)?'Saia, entre de novo e tente outra vez.':'Não consegui trocar. Tente outra senha.';$('s-n').value='';aviso('Senha trocada')};
-$('sai').onclick=()=>sb.auth.signOut({scope:'local'});$('sait').onclick=()=>sb.auth.signOut({scope:'global'});
+// Quem sai para de receber avisos com nome de cliente.
+$('sai').onclick=async()=>{await celDesliga();sb.auth.signOut({scope:'local'})};$('sait').onclick=async()=>{await celDesliga(true);sb.auth.signOut({scope:'global'})};
 // Não abre dentro de outra página.
 if(window.top===window.self)entra().catch(e=>{console.warn(e);fora()});

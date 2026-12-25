@@ -5,6 +5,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 import { assinado, avanca, cheio, confere, corpoGemini, cumprimenta, ESQUEMA, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeRetomar, podeSozinha, sistema } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia } from './nucleo.js'
+// @ts-ignore modulo em JS
+import { aparelho, manda, novaChave } from './sinal.js'
 
 // WhatsApp do CRM. Dois jeitos de entrar: aviso assinado do YCloud, ou o aplicativo com o login da dona.
 const env = (k: string) => (Deno.env.get(k) ?? '').trim()
@@ -147,6 +149,35 @@ async function ronda() {
   }
 }
 
+// Aviso no celular da dona. A chave nasce aqui, uma vez, e so o servidor le.
+const QUEM = 'https://amyybligth.github.io/painel-studio/'
+async function chaveSinal() {
+  const ve = async () => ok(await sb.from('sinal').select('publica,privada').eq('id', 1).maybeSingle())
+  const k = await ve()
+  if (k) return k
+  ok(await sb.from('sinal').upsert({ id: 1, ...await novaChave() }, { onConflict: 'id', ignoreDuplicates: true }))
+  return await ve()
+}
+async function sinaliza(d: { t: string; c: string; f: string }, so?: string) {
+  const A = (ok(await sb.from('celulares').select('*')) ?? []).filter((a) => !so || a.endpoint === so)
+  if (!A.length) return 0
+  const k = await chaveSinal()
+  const R = await Promise.all(A.map(async (a) => {
+    const x = await manda(k, a, QUEM, d).catch((e) => { console.error('sinal', (e as Error).name); return 'falhou' })
+    if (x === 'sumiu') ok(await sb.from('celulares').delete().eq('endpoint', a.endpoint))
+    return x === 'foi'
+  }))
+  return R.filter(Boolean).length
+}
+// A IA precisa da dona. No maximo um aviso a cada meia hora por conversa, e falha aqui nunca atrapalha o atendimento.
+async function precisaDela(c: { fone: string; nome: string | null; avisou?: string | null }, nome: string, texto: string) {
+  try {
+    if (c.avisou && Date.now() - Date.parse(c.avisou) < 30 * 60_000) return
+    if (!await sinaliza({ t: (nome || c.nome || 'Uma conversa').slice(0, 80), c: texto.slice(0, 200), f: c.fone })) return
+    ok(await sb.from('conversas').update({ avisou: new Date().toISOString() }).eq('fone', c.fone))
+  } catch (e) { console.error('sinal', (e as Error).message) }
+}
+
 // Quem escreveu e ainda nao tem ficha ganha uma, ligada a conversa.
 async function cadastra(c: { fone: string; chave: string; nome: string | null }) {
   const id = 'w' + (c.chave ?? c.fone), d = fichaNova(c)
@@ -179,6 +210,7 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     // Ninguem pode ficar sem resposta em silencio.
     if (!l) await cadastra(c)
     ok(await sb.from('conversas').update({ aviso: 'A IA não conseguiu responder. Responda você.' }).eq('fone', fone).eq('ultima_deles', c.ultima_deles))
+    await precisaDela(c, l?.nome, 'A IA não conseguiu responder. Responda você.')
     throw x
   }
   const depois = await ultimas(fone), ult = depois.find((m) => m.id === id)
@@ -199,10 +231,12 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
       // Se falta a dona fazer algo (previa, fechamento, chamado), a tarefa continua em hoje.
       await envia(fone, o.resposta, 'ia', !chama && !['previa', 'proposta'].includes(l.etapa))
       if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso }).eq('fone', fone))
+      if (chama) await precisaDela(agora, l.nome, o.aviso)
       return
     } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
   } else if (regra.modo === 'auto' && o.acao === 'responder' && cheio(agora)) o.aviso = 'A IA já respondeu bastante hoje. Continue você.'
   ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
+  if (o.aviso && !o.ficha.pessoal && o.acao !== 'parar') await precisaDela(agora, l?.nome, o.aviso)
 }
 
 async function chegou(req: Request) {
@@ -252,6 +286,21 @@ Deno.serve(async (req) => {
   const b = await req.json().catch(() => ({})), fone = String(b.fone ?? ''), texto = String(b.texto ?? '').trim()
   try {
     if (b.acao === 'estado') return J(200, { envio: !!env('YCLOUD_API_KEY'), aviso: !!env('YCLOUD_WEBHOOK_SECRET'), ia: !!qualIA(), gratis: qualIA() === 'gratis' })
+    if (b.acao === 'celular_chave') return J(200, { chave: (await chaveSinal()).publica })
+    if (b.acao === 'celular') {
+      const a = aparelho(b.aparelho)
+      if (!a) throw new Aviso('Este navegador não aceita avisos.')
+      const A = ok(await sb.from('celulares').select('endpoint')) ?? []
+      if (A.length >= 10 && !A.some((x) => x.endpoint === a.endpoint)) throw new Aviso('Já há 10 aparelhos com aviso. Desligue um antes.')
+      ok(await sb.from('celulares').upsert(a, { onConflict: 'endpoint' }))
+      if (b.teste && !await sinaliza({ t: 'Avisos ligados', c: 'Quando a IA precisar de você, chega assim.', f: '' }, a.endpoint)) throw new Aviso('O aviso de teste não saiu. Tente de novo.')
+      return J(200, { ok: true })
+    }
+    if (b.acao === 'celular_fim') {
+      const q = sb.from('celulares').delete()
+      ok(await (b.todos === true ? q.neq('endpoint', '') : q.eq('endpoint', String(b.endpoint ?? ''))))
+      return J(200, { ok: true })
+    }
     if (b.acao === 'enviar') { await envia(fone, texto, 'nos'); return J(200, { ok: true }) }
     if (b.acao === 'sugerir') {
       const c = fone ? await conversa(fone) : null, l = await lead(c ? c.lead : String(b.lead ?? ''))

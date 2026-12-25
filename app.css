@@ -167,3 +167,4 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 .iac_{display:flex;align-items:center;justify-content:space-between;gap:12px}.iac_:empty{display:none}
 
 .bl a,.fx a,.msg a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.cel{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}.cel span{flex:1 1 100%}

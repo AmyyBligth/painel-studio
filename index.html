@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;font-src https://fonts.gstatic.com;img-src 'self';manifest-src 'self';connect-src https://uotxxzeazazouwulpvxu.supabase.co wss://uotxxzeazazouwulpvxu.supabase.co;base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;font-src https://fonts.gstatic.com;img-src 'self';manifest-src 'self';worker-src 'self';connect-src https://uotxxzeazazouwulpvxu.supabase.co wss://uotxxzeazazouwulpvxu.supabase.co;base-uri 'none';form-action 'none'">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#2a0130">
 <title>Painel do Studio</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
@@ -44,6 +44,7 @@
 <ul><li>Instagram: até 3 mensagens frias por dia, à mão.</li><li>WhatsApp: até 10 negócios novos por dia, um por um, com intervalo e sem link na primeira mensagem. A <a href="https://whatsappbusiness.com/policy/">política do WhatsApp</a> pede que a pessoa aceite antes, então o risco existe e o volume baixo ajuda.</li><li>Pediram para parar, pare na hora.</li><li>Se aparecer aviso ou bloqueio, pare os envios naquele dia.</li></ul>
 </div></details></section><section id="v-ajustes" hidden><div class="aj">
 <section class="so-cel"><h2>Modelos e guia</h2><p>Respostas prontas, mensagens da sequência e o guia de prospecção.</p><button data-ir="guia">Abrir modelos</button></section>
+<section id="aj-cel"><h2>Avisos no celular</h2><p id="ce-t"></p><button class="p" id="ce-b" hidden>Ligar avisos</button></section>
 <section id="aj-zap"><h2>WhatsApp e IA</h2><ul class="lig" id="zk"></ul>
 <label>O que a IA faz quando alguém responde<select id="ia-m"><option value="off">Nada, está desligada</option><option value="rascunho">Sugere a resposta e eu aprovo</option><option value="auto">Responde sozinha e me chama</option></select></label>
 <label class="ck"><input type="checkbox" id="ia-rt">Chamar de volta, uma vez, quem parou de responder</label><p class="mu">Funciona no modo "Responde sozinha", das 8h às 20h, cerca de 12 horas depois da última mensagem da pessoa.</p>
