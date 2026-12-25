@@ -150,7 +150,7 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 .iac{display:grid;gap:10px}.rsp>.iac>button{justify-self:start}.rsp .nt{color:var(--ink)}
 .lig{list-style:none;margin:0;padding:0;width:100%}.lig li{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--ln)}
 .aj label{width:100%}.pas{width:100%}.pas ol{margin:0 0 14px;padding-left:22px}.pas li{margin:8px 0}.pas button{margin:8px 0 14px}
-@media(max-width:899px){nav [data-v=guia]{display:none}}
+@media(max-width:899px){nav [data-v=guia],nav [data-v=resultados]{display:none}}
 @media(min-width:900px){.so-cel{display:none!important}nav .nv{position:static;margin-left:auto}.cxg{padding-inline:26px}}
 #cx #to{position:static;transform:none;width:auto;max-width:none}
 
@@ -172,3 +172,7 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 .agt{white-space:pre-wrap;overflow-wrap:anywhere}.agi{display:grid;gap:6px;padding-bottom:12px;border-bottom:1px solid var(--li,#0001)}.agi button{justify-self:start}
 .trl{max-height:270px;overflow:auto;overscroll-behavior:contain;display:grid;gap:2px;background:var(--lf);border-radius:14px;padding:8px 12px}.trl .ck{min-height:44px}.trl .ck>span{min-width:0;overflow-wrap:anywhere}
 .mini .ic{width:16px;height:16px;vertical-align:-3px;margin-right:4px}#tr .tt{padding-top:16px}
+
+.agi_{margin:6px 0 14px;max-width:62ch}.agn{max-width:560px;margin-bottom:14px}.agn select{flex:1 1 180px}.agc{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 16px;padding:2px 16px}.agl{margin-bottom:18px;min-height:44px}
+#ag-l{max-width:720px}.agu{overflow:hidden}.agd{border:0;padding:0}.agd+.agd{border-top:1px solid var(--ln)}.agd>summary{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;min-height:62px;cursor:pointer;list-style:none}.agd>summary::-webkit-details-marker{display:none}.agd .agh{flex:0 0 48px;font-variant-numeric:tabular-nums}.agd .itx{flex:1}.agd .tp{justify-self:start;margin-top:4px}.agd .dg2{padding:4px 14px 16px}
+.tp.auto{background:light-dark(#d9f2e3,#12452b);color:light-dark(#0c5a31,#a9efc5)}.tp.agora{background:var(--rb);color:#fff}.tp.toque{background:light-dark(#ffe9c9,#4d3300);color:light-dark(#744000,#ffd491)}
