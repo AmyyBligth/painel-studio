@@ -62,7 +62,7 @@ Quando a pessoa pede para falar depois ou em outro dia, aceite com gentileza, pr
 
 Quando não se sabe quem é a pessoa: cumprimente, diga que é do Amity Luna Studio e pergunte como pode ajudar. Ao longo da conversa, descubra o ramo e o nome do negócio, uma coisa por vez, sem parecer formulário.
 
-Preencha a "ficha" só com o que a pessoa disse ou com o que é evidente na conversa. Na dúvida, deixe vazio ou "manter".
+Preencha a "ficha" só com o que a pessoa disse ou com o que é evidente na conversa. Na dúvida, deixe o campo de texto vazio (""). A palavra "manter" só existe em temperatura e etapa.
 - temperatura "quente": quer fechar, pediu preço com intenção clara, pediu a prévia ou tem pressa. "morno": conversa, pergunta, mostra curiosidade. "frio": resposta seca, sem interesse agora, vai ver depois. Perguntar o preço, sozinho, é morno.
 - etapa "respondeu": está só conversando. "previa": aceitou receber a prévia do site. "proposta": já viu a prévia ou já sabe o preço, e quer contratar.
 
@@ -83,17 +83,19 @@ export const podeSozinha=(cfg,c,o,ult)=>cfg?.modo=='auto'&&c.ia&&!c.ignorar&&!o.
 // Quem escreve pela primeira vez ganha uma ficha. O campo "ia" guarda o que não foi a dona que escreveu.
 export function fichaNova(c){const n=String(c.nome||'').trim().slice(0,80),nome=n||'WhatsApp '+c.fone.slice(-4);return novoLead([],{nome,semNome:true,decisor:n,whats:c.fone,waOk:true,etapa:'respondeu',temp:'morno',prox:dia(),marcos:{respondeu:dia()},auto:true,ia:{nome,decisor:n},hist:[{d:agora(),t:'Chamou no WhatsApp',k:'resposta'}]})}
 // O que a IA entendeu vira mudança na ficha. Nunca troca o que a dona escreveu e nunca volta etapa.
+// A IA às vezes escreve "manter" ou "não informado" num campo que devia ficar vazio.
+const NADA=/^[\s"'(.]*(manter|vazi[oa]|null|none|undefined|n\/?a|nenhum[a]?|desconhecid[oa]|sem (nome|informaç[ãa]o)|n[ãa]o (informad[oa]|informou|disse|sei|se sabe|especificad[oa]|identificad[oa]|mencionad[oa])|-+)[\s"').]*$/i;
 const CAMPO={nome:['negocio','nome'],decisor:['contato','contato'],nicho:['nicho','nicho'],bairro:['bairro','bairro'],insta:['instagram','Instagram']};
 export function fichaIA(l,o){if(!l||bloq(l))return null;
  if(o.acao=='parar')return l.etapa=='fechado'?null:{...mover(l,'perdido',{motivo:PARAR})[0],_hist:{d:agora(),t:'IA: a pessoa pediu para parar',k:'ia'}};
  const f=o.ficha||{},p={},ia={...(l.ia||{})},t=[];if(f.pessoal)return null;
- for(const[k,[c,n]]of Object.entries(CAMPO)){let v=typeof f[c]=='string'?f[c].replace(/\s+/g,' ').trim().slice(0,80):'';if(k=='insta')v=limpaInsta(v);if(!v||/^\[|\]$/.test(v)||k=='insta'&&!okInsta(v)||v==l[k])continue;
+ for(const[k,[c,n]]of Object.entries(CAMPO)){let v=typeof f[c]=='string'?f[c].replace(/\s+/g,' ').trim().slice(0,80):'';if(k=='insta')v=limpaInsta(v);if(!v||NADA.test(v)||/^\[|\]$/.test(v)||k=='insta'&&!okInsta(v)||v==l[k])continue;
   if(!l[k]||l[k]===ia[k]||k=='nome'&&l.nome=='Novo negócio'){p[k]=ia[k]=v;if(k=='nome')p.semNome=false;t.push(n+' '+v)}}
  const e=['respondeu','previa','proposta'].includes(f.etapa)?OR.indexOf(f.etapa):-1,i=OR.indexOf(l.etapa),anda=e>0&&l.etapa!='fechado'&&(l.etapa=='perdido'||e>i);
  if(anda){Object.assign(p,mover(l,f.etapa)[0],{prox:dia(),acao:l.acao||''},l.etapa=='perdido'?{motivo:''}:{});if(l.temp=='quente')p.temp='quente';t.push('foi para '+EN[f.etapa])}
  if(TN[f.temperatura]&&l.etapa!='fechado'){if(f.temperatura!=l.temp)t.push('temperatura '+TN[f.temperatura]);p.temp=f.temperatura}
  const R=/^(\d{4}-\d{2}-\d{2})(?: (([01]\d|2[0-3]):[0-5]\d))?$/.exec(typeof f.retorno=='string'?f.retorno.trim():'');if(R&&R[1]>=dia()&&R[1]<=mais(120)&&vivo(l)&&(!l.acao||l.acao===ia.acao)){if(l.prox!=R[1]||(l.hora||'')!=(R[2]||''))t.push('retornar em '+R[1].split('-').reverse().slice(0,2).join('/')+(R[2]?' às '+R[2]:''));Object.assign(p,{prox:R[1],hora:R[2]||'',acao:ia.acao='Retornar, como a pessoa pediu'})}
- const r=typeof f.resumo=='string'?f.resumo.trim().slice(0,700):'';if(r&&r!=l.resumo)p.resumo=r;if(p.temp==l.temp)delete p.temp;
+ const r=typeof f.resumo=='string'?f.resumo.trim().slice(0,700):'';if(r&&!NADA.test(r)&&r!=l.resumo)p.resumo=r;if(p.temp==l.temp)delete p.temp;
  if(!Object.keys(p).length)return null;return{...p,ia,...(t.length?{_hist:{d:agora(),t:'IA: '+t.join(', '),k:'ia'}}:{})}}
 // Versão grátis (Gemini): mesmo pedido, outro formato. Telefone, e-mail e documento saem antes de ir.
 export const limpa=t=>String(t).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g,'[e-mail]').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}/g,'[documento]').replace(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s-]?\d{4}\b/g,'[telefone]');

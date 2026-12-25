@@ -155,6 +155,9 @@ async function cadastra(c: { fone: string; chave: string; nome: string | null })
   return await lead((await conversa(c.fone))?.lead)
 }
 
+// A mensagem ainda espera resposta? Vale mesmo se a IA mandou, um instante antes, a resposta da mensagem anterior.
+const naVez = (M: { id: string; de: string }[], id: string) => { const i = M.findLastIndex((m) => m.de === 'eles'); return i >= 0 && M[i].id === id && M.slice(i + 1).every((m) => m.de === 'ia') }
+
 // Depois que a pessoa para de digitar: entende a conversa, preenche a ficha e prepara a resposta.
 // So envia sozinha se a dona ligou isso.
 async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
@@ -162,8 +165,10 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   const semIA = cfg.modo === 'off' || !qualIA()
   // A espera conta desde a chegada: ouvir o audio acontece ao mesmo tempo.
   await Promise.all([ouvindo, semIA ? null : espera(6_000)])
-  const antes = await ultimas(fone)
-  if (antes.at(-1)?.id !== id) return
+  const tudo = await ultimas(fone)
+  if (!naVez(tudo, id)) return
+  // A mensagem que falta responder fica por ultimo.
+  const antes = [...tudo.filter((m) => m.id !== id), ...tudo.filter((m) => m.id === id)]
   const c = await conversa(fone)
   if (!c || c.ignorar) return
   let l = await lead(c.lead)
@@ -176,8 +181,8 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     ok(await sb.from('conversas').update({ aviso: 'A IA não conseguiu responder. Responda você.' }).eq('fone', fone).eq('ultima_deles', c.ultima_deles))
     throw x
   }
-  const ult = (await ultimas(fone, 1))[0]
-  if (ult?.id !== id) return
+  const depois = await ultimas(fone), ult = depois.find((m) => m.id === id)
+  if (!naVez(depois, id)) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
   if (!agora?.ia || agora.ignorar || regra.modo === 'off') return
   if (o.ficha.pessoal) { o.resposta = ''; o.aviso = 'Parece conversa pessoal. A IA não respondeu.' }
@@ -193,7 +198,7 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     try {
       // Se falta a dona fazer algo (previa, fechamento, chamado), a tarefa continua em hoje.
       await envia(fone, o.resposta, 'ia', !chama && !['previa', 'proposta'].includes(l.etapa))
-      if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
+      if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso }).eq('fone', fone))
       return
     } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
   } else if (regra.modo === 'auto' && o.acao === 'responder' && cheio(agora)) o.aviso = 'A IA já respondeu bastante hoje. Continue você.'
