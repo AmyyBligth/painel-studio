@@ -99,3 +99,6 @@ export function fichaIA(l,o){if(!l||bloq(l))return null;
 export const limpa=t=>String(t).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g,'[e-mail]').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}/g,'[documento]').replace(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s-]?\d{4}\b/g,'[telefone]');
 export const corpoGemini=(sis,ped,m='')=>({systemInstruction:{parts:[{text:sis}]},contents:[{role:'user',parts:[{text:limpa(ped)}]}],generationConfig:{...(/^gemini-3.*flash$/.test(m)?{thinkingConfig:{thinkingLevel:'LOW'}}:{}),maxOutputTokens:8000,responseMimeType:'application/json',responseJsonSchema:ESQUEMA}});
 export function leGemini(j){const c=j?.candidates?.[0];if(j?.promptFeedback?.blockReason||c?.finishReason!='STOP')return null;return(c.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('')||null}
+// Cumprimento devolvido por regra, não por sorte: "bom dia", "boa tarde" ou "boa noite" dito desde a nossa última mensagem.
+export function cumprimenta(t,M){if(!t)return t;const n=M.map(m=>m.de=='eles').lastIndexOf(false),d=M.slice(n+1).map(m=>m.texto||'').join(' ').match(/\b(bom dia|boa tarde|boa noite)\b/gi)?.at(-1);
+ if(!d||/\b(bom dia|boa tarde|boa noite)\b/i.test(t))return t;const c=d[0].toUpperCase()+d.slice(1).toLowerCase();return c+'! '+t.replace(/^(oi|olá|ola)\s*[!,.]+\s*/i,'').replace(/^./u,x=>x.toUpperCase())}

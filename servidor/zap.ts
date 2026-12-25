@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { assinado, avanca, cheio, confere, corpoGemini, ESQUEMA, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeRetomar, podeSozinha, sistema } from './zap.js'
+import { assinado, avanca, cheio, confere, corpoGemini, cumprimenta, ESQUEMA, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeRetomar, podeSozinha, sistema } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia } from './nucleo.js'
 
@@ -42,14 +42,14 @@ async function tentaGratis(m: string, corpo: string, fim: AbortSignal) {
   if (!t) throw new Falha('A IA não conseguiu responder esta. Escreva você.', false)
   return t
 }
-// Se o modelo da frente falha ou passa de 5 segundos, o seguinte entra junto. Vale quem responder primeiro.
+// Se o modelo da frente falha ou passa de 2,5 segundos, o seguinte entra junto. Vale quem responder primeiro.
 function geraGratis(sis: string, ped: string) {
   const fim = new AbortController()
   return new Promise<string>((res, rej) => {
     let i = 0, vivos = 0
     const lanca = () => {
       if (fim.signal.aborted || i >= GRATIS.length) return
-      const m = GRATIS[i++], t = setTimeout(lanca, 5_000); vivos++
+      const m = GRATIS[i++], t = setTimeout(lanca, 2_500); vivos++
       tentaGratis(m, JSON.stringify(corpoGemini(sis, ped, m)), fim.signal).then((x) => { clearTimeout(t); res(x); fim.abort() }, (e) => {
         clearTimeout(t); vivos--
         if (fim.signal.aborted) return
@@ -61,7 +61,11 @@ function geraGratis(sis: string, ped: string) {
   })
 }
 
-async function gera(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg: unknown, op = {}) {
+async function gera(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg: unknown, op: { retoma?: boolean } = {}) {
+  const o = await geraCru(l, M, cf, cfg, op)
+  return op.retoma ? o : { ...o, resposta: cumprimenta(o.resposta, M) }
+}
+async function geraCru(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg: unknown, op = {}) {
   if (!qualIA()) throw new Aviso('Falta a chave da IA. Veja em Ajustes, WhatsApp e IA.')
   if (qualIA() === 'gratis') {
     const t = await geraGratis(sistema(cf, cfg), pedido(l, M, op))
@@ -157,7 +161,7 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   const { cf, cfg } = await ajustes()
   const semIA = cfg.modo === 'off' || !qualIA()
   // A espera conta desde a chegada: ouvir o audio acontece ao mesmo tempo.
-  await Promise.all([ouvindo, semIA ? null : espera(8_000)])
+  await Promise.all([ouvindo, semIA ? null : espera(6_000)])
   const antes = await ultimas(fone)
   if (antes.at(-1)?.id !== id) return
   const c = await conversa(fone)
