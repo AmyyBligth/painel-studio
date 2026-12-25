@@ -166,5 +166,5 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 @media(prefers-reduced-motion:reduce){.nov,.fx p.nov{animation:none}.pen i{animation:none;opacity:.7}}
 .iac_{display:flex;align-items:center;justify-content:space-between;gap:12px}.iac_:empty{display:none}
 
-.bl a,.fx a,.msg a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.bl p a,.fx p a,.msg p a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .nt.faz.cel{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}.cel span{flex:1 1 100%}
