@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg, EV_NOMES, EVENTOS, licoes } from './zap.js'
+import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg, EV_NOMES, EVENTOS, licoes, PASSA, ESQUEMA_REV, sistemaRev, confereRev, inventou } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia, pronto, PN, passo } from './nucleo.js'
 // @ts-ignore modulo em JS
@@ -88,17 +88,37 @@ async function geraCru(l: Record<string, unknown>, M: unknown[], cf: unknown[], 
 }
 
 // A mensagem agendada ainda faz sentido, depois do que a pessoa escreveu?
-async function julga(l: Record<string, unknown>, M: unknown[], g: unknown, texto: string) {
+// Pergunta curta para a IA, com o formato da resposta definido.
+async function pergunta<X>(sis: string, ped: string, esq: unknown, le_: (o: unknown) => X): Promise<X> {
   if (!qualIA()) throw new Aviso('sem IA')
-  const ped = pedidoAg(l, M, g, texto)
-  if (qualIA() === 'gratis') return confereAg(JSON.parse(await geraGratis(sistemaAg, ped, ESQUEMA_AG)))
+  if (qualIA() === 'gratis') return le_(JSON.parse(await geraGratis(sis, ped, esq)))
   const r = await new Anthropic({ apiKey: env('ANTHROPIC_API_KEY'), timeout: 60_000, maxRetries: 1 }).beta.messages.create({
     model: MODELO, max_tokens: 4000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA_AG } },
-    system: sistemaAg, messages: [{ role: 'user', content: ped }],
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: esq as Record<string, unknown> } },
+    system: sis, messages: [{ role: 'user', content: ped }],
   })
   if (r.stop_reason !== 'end_turn') throw new Aviso('sem resposta')
-  return confereAg(JSON.parse(r.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join('')))
+  return le_(JSON.parse(r.content.flatMap((b) => b.type === 'text' ? [b.text] : []).join('')))
+}
+const julga = (l: Record<string, unknown>, M: unknown[], g: unknown, texto: string) => pergunta(sistemaAg, pedidoAg(l, M, g, texto), ESQUEMA_AG, confereAg)
+
+// Antes de sair sozinha, a resposta passa por ate tres conferencias. Texto corrigido e conferido de novo.
+// So sai o que foi aprovado. Na duvida ou em erro, nao sai.
+type Chec = { passou: boolean; texto: string; motivo: string; vezes: { texto: string; decisao: string; motivo: string }[] }
+async function garante(l: Record<string, unknown>, M: { de: string }[], o: { acao: string; resposta: string }, cf: unknown[], cfg: unknown, retoma = false): Promise<Chec> {
+  const vezes: Chec['vezes'] = []
+  let texto = o.resposta, motivo = 'não consegui conferir a resposta'
+  try {
+    for (let i = 0; i < 3; i++) {
+      const erros = inventou(texto, l, M, cf, cfg), v = await pergunta(sistemaRev(cf, cfg), pedido(l, M, { revisa: { texto, erros, retoma, chama: o.acao === 'chamar' } }), ESQUEMA_REV, confereRev)
+      motivo = erros.length ? erros.join('; ') : v.motivo
+      vezes.push({ texto, decisao: v.decisao, motivo })
+      if (v.decisao === 'enviar' && !erros.length) return { passou: true, texto, motivo, vezes }
+      if (v.decisao !== 'corrigir' || !v.resposta) break
+      if (i < 2) texto = retoma ? v.resposta : cumprimenta(v.resposta, M)
+    }
+  } catch (e) { console.error('confere', e instanceof Aviso ? e.message : (e as Error).name); motivo = 'não consegui conferir a resposta' }
+  return { passou: false, texto, motivo, vezes }
 }
 
 type Som = { b: Uint8Array; tipo: string }
@@ -181,12 +201,12 @@ async function transcreve(id: string, b: Uint8Array, tipo: string) {
 
 // De hora em hora: retoma, uma unica vez, quem conversou e sumiu. So com a opcao ligada no painel.
 // Guarda a sugestao com tudo o que a IA viu. Falha aqui nunca atrapalha o atendimento.
-async function anota(x: { fone?: string | null; l: Record<string, unknown> | null; M: { id?: string }[]; o: { acao: string; resposta: string; aviso: string; ficha: unknown }; cf: Record<string, unknown>[]; modo: string; tipo?: string }) {
+async function anota(x: { fone?: string | null; l: Record<string, unknown> | null; M: { id?: string }[]; o: { acao: string; resposta: string; aviso: string; ficha: unknown }; cf: Record<string, unknown>[]; modo: string; tipo?: string; chec?: Chec | null }) {
   try {
     // Conversa pessoal: fica so a contagem, sem o que foi dito.
-    if ((x.o.ficha as { pessoal?: boolean })?.pessoal) x = { ...x, l: null, M: [], o: { ...x.o, resposta: '', ficha: null } }
+    if ((x.o.ficha as { pessoal?: boolean })?.pessoal) x = { ...x, l: null, M: [], o: { ...x.o, resposta: '', ficha: null }, chec: null }
     const { hist: _h, ...ficha } = x.l ?? {}
-    return ok(await sb.from('treino').insert({ fone: x.fone || null, lead: x.l?.id ?? null, msg: x.M.at(-1)?.id ?? null, tipo: x.tipo ?? 'resposta', modo: x.modo, ia: qualIA(), contexto: x.M, ficha, licoes: licoes(x.cf).length, acao: x.o.acao, sugestao: x.o.resposta || '', aviso: x.o.aviso || null, ficha_ia: x.o.ficha, ...(x.fone ? {} : { resultado: 'avulsa' }) }).select('id').single())?.id ?? null
+    return ok(await sb.from('treino').insert({ fone: x.fone || null, lead: x.l?.id ?? null, msg: x.M.at(-1)?.id ?? null, tipo: x.tipo ?? 'resposta', modo: x.modo, ia: qualIA(), contexto: x.M, ficha, licoes: licoes(x.cf).length, acao: x.o.acao, sugestao: x.o.resposta || '', aviso: x.o.aviso || null, ficha_ia: x.o.ficha, conferencia: x.chec ? { passou: x.chec.passou, vezes: x.chec.vezes } : null, ...(x.fone ? {} : { resultado: 'avulsa' }) }).select('id').single())?.id ?? null
   } catch (e) { console.error('treino', (e as Error).message); return null }
 }
 
@@ -203,9 +223,12 @@ async function ronda() {
     // Marca antes: erro nunca vira insistencia.
     ok(await sb.from('conversas').update({ retomou: new Date().toISOString() }).eq('fone', c.fone))
     try {
-      const M = await ultimas(c.fone), o = await gera(l, M, cf, cfg, { retoma: true }), d = await conversa(c.fone)
+      const M = await ultimas(c.fone), o = await gera(l, M, cf, cfg, { retoma: true }), chec = cfg.modo === 'auto' && o.acao === 'responder' && !o.ficha.pessoal ? await garante(l, M, o, cf, cfg, true) : null, d = await conversa(c.fone)
+      if (chec) o.resposta = chec.texto
       if (o.acao !== 'responder' || o.ficha.pessoal || !d?.ia || d.ignorar || d.aviso || d.ultima !== c.ultima) continue
-      await anota({ fone: c.fone, l, M, o, cf, modo: cfg.modo, tipo: 'retomada' })
+      await anota({ fone: c.fone, l, M, o, cf, modo: cfg.modo, tipo: 'retomada', chec })
+      // Retomada em duvida nao vale o risco: fica so guardada para a revisao.
+      if (chec && !chec.passou) continue
       if (cfg.modo !== 'auto') {
         ok(await sb.from('conversas').update({ rascunho: o.resposta }).eq('fone', c.fone).eq('ultima', c.ultima))
         await precisaDela(d, l.nome, 'Parou de responder. A mensagem para chamar de volta está pronta para você conferir.')
@@ -345,6 +368,10 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     await precisaDela(c, l?.nome, 'A IA não conseguiu responder. Responda você.')
     throw x
   }
+  const chec = cfg.modo === 'auto' && o.resposta && !o.ficha.pessoal ? await garante(l ?? fichaNova(c), antes, o, cf, cfg) : null
+  let fica = ''
+  if (chec?.passou) o.resposta = chec.texto
+  else if (chec) { fica = chec.texto; o.acao = 'chamar'; o.resposta = PASSA; o.aviso = ('A IA ficou em dúvida: ' + chec.motivo).slice(0, 300) }
   const depois = await ultimas(fone), ult = depois.find((m) => m.id === id)
   if (!naVez(depois, id)) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
@@ -358,27 +385,29 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     await mudaLead(l.id, muda)
     l = await lead(l.id)
   }
-  if (podeSozinha(regra, agora, o, ult)) {
+  // Se o automatico foi ligado no meio, falta conferir: esta fica para a dona.
+  if (chec && podeSozinha(regra, agora, o, ult)) {
     const chama = o.acao === 'chamar'
     if (!chama) {
       const link = await marcaRetorno(l, muda, agora.nosso).catch((x) => { console.error('retorno', x?.message); return '' })
       if (link) o.resposta += LEMBRA + link
     }
     notou = true
-    await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo })
+    await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo, chec })
     // Conta antes de enviar, para um erro nunca virar repeticao.
     ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia(), ...(chama ? { chamou: dia() } : {}) }).eq('fone', fone))
     try {
       // Se falta a dona fazer algo (previa, fechamento, chamado), a tarefa continua em hoje.
       await envia(fone, o.resposta, 'ia', !chama && !['previa', 'proposta'].includes(l.etapa))
-      if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso }).eq('fone', fone))
+      if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso, ...(fica ? { rascunho: fica } : {}) }).eq('fone', fone))
       if (chama) await precisaDela(agora, l.nome, o.aviso)
       return
     } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
   } else if (regra.modo === 'auto' && o.acao === 'responder' && cheio(agora)) o.aviso = 'A IA já respondeu bastante hoje. Continue você.'
+  if (fica) o.resposta = fica
   // Para a dona aprovar: o link do lembrete ja vai no texto, e o horario so entra na agenda quando ela enviar.
   if (o.acao === 'responder' && o.resposta && !o.resposta.includes('lembrete.html') && agora.nosso && retorno(muda) && !await marcado(l, muda)) o.resposta += LEMBRA + linkAgenda(muda, agora.nosso)
-  if (!notou) await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo })
+  if (!notou) await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo, chec })
   ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
   if (o.aviso && !o.ficha.pessoal && o.acao !== 'parar') await precisaDela(agora, l?.nome, o.aviso)
   else if (o.resposta && regra.modo === 'rascunho') await precisaDela(agora, l?.nome, 'A resposta está pronta para você conferir.', 3)
@@ -449,6 +478,14 @@ Deno.serve(async (req) => {
   if (req.headers.has('x-ronda')) {
     if (ok(await sb.rpc('confere_ronda', { p: req.headers.get('x-ronda') })) !== true) return new Response(null, { status: 401 })
     const q = await req.json().catch(() => ({}))
+    // Prova: conversa inventada passa pela IA e pela conferencia. Nada e enviado nem guardado.
+    if (Array.isArray(q?.prova)) {
+      try {
+        const { cf, cfg } = await ajustes(), M = q.prova.slice(-30).map((m: Record<string, unknown>) => ({ de: m?.de === 'eles' ? 'eles' : 'nos', texto: String(m?.texto ?? '').slice(0, 2000) })), l = fichaNova({ fone: '550000000000', nome: '' }), t0 = Date.now()
+        const o = q.resposta ? { acao: 'responder', resposta: String(q.resposta).slice(0, 1500), aviso: '' } : await gera(l, M, cf, cfg), t1 = Date.now()
+        return J(200, { acao: o.acao, resposta: o.resposta, aviso: o.aviso, chec: o.resposta ? await garante(l, M, o, cf, cfg) : null, ms: [t1 - t0, Date.now() - t1] })
+      } catch (x) { return J(422, { erro: x instanceof Aviso ? x.message : 'falhou' }) }
+    }
     if (q?.historico) { try { return J(200, await preparaHistorico()) } catch (x) { return J(422, { erro: x instanceof Aviso ? x.message : 'falhou' }) } }
     EdgeRuntime.waitUntil((q?.agenda ? agenda() : ronda()).catch((x) => console.error('ronda', x?.message)))
     return new Response(null, { status: 202 })
