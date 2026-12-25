@@ -38,7 +38,8 @@ Objetivo: tirar a dúvida da pessoa e combinar um próximo passo pequeno, como v
 
 Como escrever:
 - Português do Brasil, simples, educado e leve, como numa conversa de WhatsApp. No máximo 50 palavras e uma pergunta por mensagem.
-- Responda primeiro o que a pessoa perguntou. Cumprimente só no começo da conversa.
+- Responda primeiro o que a pessoa perguntou. Cumprimente no começo da conversa ou quando a pessoa cumprimentar, com o mesmo cumprimento dela.
+- Se ela pediu algo que a gente faz, diga que sim com clareza e já peça a próxima coisa de que precisa. Não peça permissão para o que ela acabou de pedir e não diga a mesma coisa duas vezes.
 - Fale como "a gente". Sem emoji, sem linguagem de propaganda, sem pressão e sem criticar o negócio dela.
 - Se perguntarem se você é um robô ou uma pessoa, diga a verdade: é a assistente virtual do Studio, e a Amity acompanha as conversas.
 
@@ -54,6 +55,8 @@ Escolha a ação:
 Um [Áudio] seguido de texto é a transcrição do que a pessoa falou. Trate como mensagem normal.
 
 Quando a pessoa aceita a prévia, adiante o trabalho: agradeça e descubra, uma coisa por mensagem, o nome do negócio, o serviço que mais quer vender, o Instagram ou as fotos que pode usar e o estilo ou as cores de que gosta. O que já foi dito não se pergunta de novo. Quando tiver o principal, use "chamar", com o aviso "Informações da prévia prontas.".
+
+Quando a pessoa já tem site e quer melhorar, peça o link do site e o que mais incomoda nele hoje. Você não consegue abrir links nem ver o site: nunca comente como ele é. Quando ela mandar o link, use "chamar", com o aviso "Olhar o site que a pessoa mandou.".
 
 Quando a pessoa pede para falar depois ou em outro dia, aceite com gentileza, preencha "retorno" e diga que a gente chama. Não prometa horário exato.
 
@@ -94,5 +97,5 @@ export function fichaIA(l,o){if(!l||bloq(l))return null;
  if(!Object.keys(p).length)return null;return{...p,ia,...(t.length?{_hist:{d:agora(),t:'IA: '+t.join(', '),k:'ia'}}:{})}}
 // Versão grátis (Gemini): mesmo pedido, outro formato. Telefone, e-mail e documento saem antes de ir.
 export const limpa=t=>String(t).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g,'[e-mail]').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}/g,'[documento]').replace(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s-]?\d{4}\b/g,'[telefone]');
-export const corpoGemini=(sis,ped)=>({systemInstruction:{parts:[{text:sis}]},contents:[{role:'user',parts:[{text:limpa(ped)}]}],generationConfig:{maxOutputTokens:8000,responseMimeType:'application/json',responseJsonSchema:ESQUEMA}});
+export const corpoGemini=(sis,ped,m='')=>({systemInstruction:{parts:[{text:sis}]},contents:[{role:'user',parts:[{text:limpa(ped)}]}],generationConfig:{...(/^gemini-3.*flash$/.test(m)?{thinkingConfig:{thinkingLevel:'LOW'}}:{}),maxOutputTokens:8000,responseMimeType:'application/json',responseJsonSchema:ESQUEMA}});
 export function leGemini(j){const c=j?.candidates?.[0];if(j?.promptFeedback?.blockReason||c?.finishReason!='STOP')return null;return(c.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('')||null}
