@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { assinado, avanca, confere, corpoGemini, ESQUEMA, fichaEnviou, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeSozinha, sistema } from './zap.js'
+import { assinado, avanca, cheio, confere, corpoGemini, ESQUEMA, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, podeEnviar, podeSozinha, sistema } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia } from './nucleo.js'
 
@@ -67,7 +67,7 @@ async function gera(l: Record<string, unknown>, M: unknown[], cf: unknown[], cfg
   try { return confere(JSON.parse(t)) } catch { throw new Aviso('A IA respondeu fora do formato. Tente de novo.') }
 }
 
-async function envia(fone: string, texto: string, de: 'nos' | 'ia') {
+async function envia(fone: string, texto: string, de: 'nos' | 'ia', segue = true) {
   const c = await conversa(fone), l = await lead(c?.lead), nao = podeEnviar(c, l, texto)
   if (nao) throw new Aviso(nao)
   if (!env('YCLOUD_API_KEY') || !c.nosso) throw new Aviso('O envio ainda não está ligado. Veja em Ajustes, WhatsApp e IA.')
@@ -80,29 +80,59 @@ async function envia(fone: string, texto: string, de: 'nos' | 'ia') {
   // Daqui para frente a mensagem ja saiu: falha de banco nao pode parecer falha de envio.
   try {
     ok(await sb.rpc('recebe_mensagem', { p: { id: String(j.id ?? crypto.randomUUID()), wamid: j.wamid ?? null, fone: c.fone, nosso: c.nosso, de, texto, status: j.status ?? 'accepted', quando: new Date().toISOString() } }))
-    await mudaLead(l.id, fichaEnviou(l))
+    if (segue) await mudaLead(l.id, fichaEnviou(l))
   } catch (e) { console.error('enviada, mas nao guardei', (e as Error).message) }
 }
 
-// Depois que a pessoa para de digitar, prepara a resposta. So envia sozinha se a dona ligou isso.
+// Quem escreveu e ainda nao tem ficha ganha uma, ligada a conversa.
+async function cadastra(c: { fone: string; chave: string; nome: string | null }) {
+  const id = 'w' + (c.chave ?? c.fone), d = fichaNova(c)
+  ok(await sb.from('leads').upsert({ id, d }, { onConflict: 'id', ignoreDuplicates: true }))
+  ok(await sb.from('conversas').update({ lead: id }).eq('fone', c.fone).is('lead', null))
+  return await lead((await conversa(c.fone))?.lead)
+}
+
+// Depois que a pessoa para de digitar: entende a conversa, preenche a ficha e prepara a resposta.
+// So envia sozinha se a dona ligou isso.
 async function pensa(fone: string, id: string) {
   const { cf, cfg } = await ajustes()
-  if (cfg.modo === 'off' || !qualIA()) return
-  await espera(cfg.modo === 'auto' ? 25_000 : 8_000)
+  const semIA = cfg.modo === 'off' || !qualIA()
+  if (!semIA) await espera(cfg.modo === 'auto' ? 15_000 : 8_000)
   const antes = await ultimas(fone)
   if (antes.at(-1)?.id !== id) return
-  const c = await conversa(fone), l = await lead(c?.lead)
-  if (!c?.ia || c.ignorar || !l || bloq(l)) return
-  const o = await gera(l, antes, cf, cfg)
+  const c = await conversa(fone)
+  if (!c || c.ignorar) return
+  let l = await lead(c.lead)
+  if (l && bloq(l)) return
+  if (semIA || !c.ia) { if (!l) await cadastra(c); return }
+  let o
+  try { o = await gera(l ?? fichaNova(c), antes, cf, cfg) } catch (x) {
+    // Ninguem pode ficar sem resposta em silencio.
+    if (!l) await cadastra(c)
+    ok(await sb.from('conversas').update({ aviso: 'A IA não conseguiu responder. Responda você.' }).eq('fone', fone).eq('ultima_deles', c.ultima_deles))
+    throw x
+  }
   const ult = (await ultimas(fone, 1))[0]
   if (ult?.id !== id) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
-  if (!agora?.ia || agora.ignorar) return
-  if (podeSozinha(regra, agora, o, ult)) {
-    // Conta antes de enviar, para um erro nunca virar repeticao.
-    ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia() }).eq('fone', fone))
-    try { await envia(fone, o.resposta, 'ia'); return } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
+  if (!agora?.ia || agora.ignorar || regra.modo === 'off') return
+  if (o.ficha.pessoal) { o.resposta = ''; o.aviso = 'Parece conversa pessoal. A IA não respondeu.' }
+  else {
+    l = await lead(agora.lead) ?? await cadastra(agora)
+    await mudaLead(l.id, fichaIA(l, o))
+    l = await lead(l.id)
   }
+  if (podeSozinha(regra, agora, o, ult)) {
+    const chama = o.acao === 'chamar'
+    // Conta antes de enviar, para um erro nunca virar repeticao.
+    ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia(), ...(chama ? { chamou: dia() } : {}) }).eq('fone', fone))
+    try {
+      // Se falta a dona fazer algo (previa, fechamento, chamado), a tarefa continua em hoje.
+      await envia(fone, o.resposta, 'ia', !chama && !['previa', 'proposta'].includes(l.etapa))
+      if (chama) ok(await sb.from('conversas').update({ aviso: o.aviso }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
+      return
+    } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
+  } else if (regra.modo === 'auto' && o.acao === 'responder' && cheio(agora)) o.aviso = 'A IA já respondeu bastante hoje. Continue você.'
   ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
 }
 
@@ -127,9 +157,9 @@ async function chegou(req: Request) {
       return new Response(null, { status: 204 })
     }
     const { r, fone, lead: id } = ok(await sb.rpc('recebe_mensagem', { p: m }))
-    if (r === 'nova' && !m.velha && id) {
+    if (r === 'nova' && !m.velha) {
       const l = await lead(id)
-      await mudaLead(id, m.de === 'eles' ? fichaRecebeu(l) : fichaEnviou(l))
+      if (l) await mudaLead(id, m.de === 'eles' ? fichaRecebeu(l) : fichaEnviou(l))
       if (m.de === 'eles') EdgeRuntime.waitUntil(pensa(fone, m.id).catch((x) => console.error('ia', x?.status ?? '', x instanceof Aviso ? x.message : x?.name)))
     }
     return new Response(null, { status: 204 })
@@ -160,6 +190,7 @@ Deno.serve(async (req) => {
       const { cf, cfg } = await ajustes(), o = await gera(l, M, cf, cfg)
       // Se alguem escreveu ou respondeu enquanto a IA pensava, a sugestao ja nasceu velha.
       if (c && (await ultimas(fone, 1))[0]?.id !== ult.id) throw new Aviso('A conversa andou enquanto a IA pensava. Toque em Sugerir de novo.')
+      if (o.acao !== 'parar') await mudaLead(l.id, fichaIA(l, o))
       if (c) ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone))
       return J(200, o)
     }
