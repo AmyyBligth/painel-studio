@@ -104,10 +104,10 @@ const julga = (l: Record<string, unknown>, M: unknown[], g: unknown, texto: stri
 
 // Antes de sair sozinha, a resposta passa por ate tres conferencias. Texto corrigido e conferido de novo.
 // So sai o que foi aprovado. Na duvida ou em erro, nao sai.
-type Chec = { passou: boolean; texto: string; motivo: string; vezes: { texto: string; decisao: string; motivo: string }[] }
+type Chec = { passou: boolean; caiu?: boolean; texto: string; motivo: string; vezes: { texto: string; decisao: string; motivo: string }[] }
 async function garante(l: Record<string, unknown>, M: { de: string }[], o: { acao: string; resposta: string }, cf: unknown[], cfg: unknown, retoma = false): Promise<Chec> {
   const vezes: Chec['vezes'] = [], t0 = Date.now()
-  let texto = o.resposta, motivo = 'não consegui conferir a resposta'
+  let texto = o.resposta, motivo = 'não consegui conferir a resposta', caiu = false
   try {
     for (let i = 0; i < 3; i++) {
       const erros = inventou(texto, l, M, cf, cfg), ve = () => pergunta(sistemaRev(cf, cfg), pedido(l, M, { revisa: { texto, erros, retoma, chama: o.acao === 'chamar' } }), ESQUEMA_REV, confereRev)
@@ -119,8 +119,8 @@ async function garante(l: Record<string, unknown>, M: { de: string }[], o: { aca
       if (v.decisao !== 'corrigir' || !v.resposta) break
       if (i < 2) texto = retoma ? v.resposta : cumprimenta(v.resposta, M)
     }
-  } catch (e) { console.error('confere', e instanceof Aviso ? e.message : (e as Error).name); motivo = 'não consegui conferir a resposta' }
-  return { passou: false, texto, motivo, vezes }
+  } catch (e) { console.error('confere', e instanceof Aviso ? e.message : (e as Error).name); motivo = 'não consegui conferir a resposta'; caiu = true }
+  return { passou: false, caiu, texto, motivo, vezes }
 }
 
 type Som = { b: Uint8Array; tipo: string }
@@ -348,11 +348,34 @@ const naVez = (M: { id: string; de: string }[], id: string) => { const i = M.fin
 
 // Depois que a pessoa para de digitar: entende a conversa, preenche a ficha e prepara a resposta.
 // So envia sozinha se a dona ligou isso.
-async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
+// A IA gratis cai em horas cheias. A mensagem fica marcada e e tentada de novo sozinha; so depois disso chama a dona.
+class Depois extends Error {}
+const ESPERAS = [1, 1, 2, 4]
+async function pensa(fone: string, id: string, ouvindo: Promise<unknown>, vez = 0) {
+  const marca = async (min: number) => { const t = new Date(Date.now() + min * 60_000).toISOString(); ok(await sb.from('conversas').update({ tentar: t, tentar_msg: id, tentou: vez + 1 }).eq('fone', fone)); return t }
+  // Marca ja no comeco: se o servidor parar no meio, a mensagem nao se perde.
+  let guarda = vez < ESPERAS.length ? await marca(4) : null
+  const solta = async () => { if (guarda) ok(await sb.from('conversas').update({ tentar: null, tentar_msg: null, tentou: 0 }).eq('fone', fone).eq('tentar_msg', id)); guarda = null }
+  try { await pensaCru(fone, id, ouvindo, vez, solta) } catch (x) {
+    if (!(x instanceof Depois)) throw x
+    const c = await conversa(fone)
+    if (c?.tentar_msg === id) await marca(ESPERAS[vez])
+    guarda = null
+  } finally { await solta().catch((x) => console.error('solta', x?.message)) }
+}
+async function tenta() {
+  const C = ok(await sb.from('conversas').select('fone,tentar,tentar_msg,tentou').lte('tentar', new Date().toISOString()).order('tentar').limit(3)) ?? []
+  for (const c of C) {
+    // Reserva antes: duas rondas juntas nunca respondem em dobro.
+    const m = ok(await sb.from('conversas').update({ tentar: null }).eq('fone', c.fone).eq('tentar', c.tentar).select('fone')) ?? []
+    if (m.length && c.tentar_msg) await pensa(c.fone, c.tentar_msg, Promise.resolve(), c.tentou).catch((x) => console.error('tenta', x instanceof Aviso ? x.message : x?.name))
+  }
+}
+async function pensaCru(fone: string, id: string, ouvindo: Promise<unknown>, vez: number, solta: () => Promise<void>) {
   const { cf, cfg } = await ajustes()
   const semIA = cfg.modo === 'off' || !qualIA()
   // A espera conta desde a chegada: ouvir o audio acontece ao mesmo tempo.
-  await Promise.all([ouvindo, semIA ? null : espera(6_000)])
+  await Promise.all([ouvindo, semIA || vez ? null : espera(6_000)])
   const tudo = await ultimas(fone)
   if (!naVez(tudo, id)) return
   // A mensagem que falta responder fica por ultimo.
@@ -366,11 +389,13 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   try { o = await gera(l ?? fichaNova(c), antes, cf, cfg) } catch (x) {
     // Ninguem pode ficar sem resposta em silencio.
     if (!l) await cadastra(c)
+    if (vez < ESPERAS.length && !/chave|responder esta/.test((x as Error).message)) throw new Depois()
     ok(await sb.from('conversas').update({ aviso: 'A IA não conseguiu responder. Responda você.' }).eq('fone', fone).eq('ultima_deles', c.ultima_deles))
     await precisaDela(c, l?.nome, 'A IA não conseguiu responder. Responda você.')
     throw x
   }
   const chec = cfg.modo === 'auto' && o.resposta && !o.ficha.pessoal ? await garante(l ?? fichaNova(c), antes, o, cf, cfg) : null
+  if (chec?.caiu && vez < ESPERAS.length) throw new Depois()
   let fica = ''
   if (chec?.passou) o.resposta = chec.texto
   else if (chec) { fica = chec.texto; o.acao = 'chamar'; o.resposta = PASSA; o.aviso = ('A IA ficou em dúvida: ' + chec.motivo).slice(0, 300) }
@@ -378,6 +403,8 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   if (!naVez(depois, id)) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
   if (!agora?.ia || agora.ignorar || regra.modo === 'off') return
+  // Daqui em diante pode sair mensagem: solta antes, para nunca responder duas vezes.
+  await solta()
   let muda = null, notou = false
   const visto = l
   if (o.ficha.pessoal) { o.resposta = ''; o.aviso = 'Parece conversa pessoal. A IA não respondeu.' }
@@ -489,7 +516,7 @@ Deno.serve(async (req) => {
       } catch (x) { return J(422, { erro: x instanceof Aviso ? x.message : 'falhou' }) }
     }
     if (q?.historico) { try { return J(200, await preparaHistorico()) } catch (x) { return J(422, { erro: x instanceof Aviso ? x.message : 'falhou' }) } }
-    EdgeRuntime.waitUntil((q?.agenda ? agenda() : ronda()).catch((x) => console.error('ronda', x?.message)))
+    EdgeRuntime.waitUntil((q?.tenta ? tenta() : q?.agenda ? agenda() : ronda()).catch((x) => console.error('ronda', x?.message)))
     return new Response(null, { status: 202 })
   }
   const au = req.headers.get('authorization') ?? '', chave = req.headers.get('apikey') ?? ''
