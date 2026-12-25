@@ -186,3 +186,5 @@ nav button{position:relative}nav .nv{position:absolute;top:2px;left:calc(50% + 6
 @media(max-width:420px){#cx-f .row{gap:6px}#cx-f>.row>button:not(.qd){padding-inline:10px}}
 #cx-g .qo{flex-wrap:wrap}#cx-g .qo input{flex:1 1 120px;min-width:120px}#cx-g .qo button{flex:1 1 100%}
 .cvb:not([hidden]){margin:14px 0 18px}
+#cx-n:not([hidden]){display:grid;gap:10px;max-height:46dvh;overflow:auto}#cx-n p{margin:0}#cx-n .row{gap:8px}#cx-n .row>button[data-pq]{min-height:44px;font-size:15px;padding-inline:12px}#cx-n input{flex:1 1 0;min-width:0;background:var(--pn)}#cx-n>.lk{min-height:44px;justify-self:start}#cx-d{min-height:44px;flex:none}#cx-f .row.sb p{flex:1 1 0;min-width:0}.teh{display:grid;gap:6px;padding:14px 0;border-top:1px solid var(--li);overflow-wrap:anywhere}.teh p{margin:0}#te-l .an{gap:12px}#te-l .an>span{flex:1 1 0;min-width:0}#te-l .an>button{flex:none}
+#cx-n:not([hidden])~#cx-f{display:none}

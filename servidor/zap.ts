@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg, EV_NOMES, EVENTOS } from './zap.js'
+import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg, EV_NOMES, EVENTOS, licoes } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia, pronto, PN, passo } from './nucleo.js'
 // @ts-ignore modulo em JS
@@ -142,9 +142,19 @@ async function escuta(id: string, link: string) {
 }
 
 // De hora em hora: retoma, uma unica vez, quem conversou e sumiu. So com a opcao ligada no painel.
+// Guarda a sugestao com tudo o que a IA viu. Falha aqui nunca atrapalha o atendimento.
+async function anota(x: { fone?: string | null; l: Record<string, unknown> | null; M: { id?: string }[]; o: { acao: string; resposta: string; aviso: string; ficha: unknown }; cf: Record<string, unknown>[]; modo: string; tipo?: string }) {
+  try {
+    // Conversa pessoal: fica so a contagem, sem o que foi dito.
+    if ((x.o.ficha as { pessoal?: boolean })?.pessoal) x = { ...x, l: null, M: [], o: { ...x.o, resposta: '', ficha: null } }
+    const { hist: _h, ...ficha } = x.l ?? {}
+    return ok(await sb.from('treino').insert({ fone: x.fone || null, lead: x.l?.id ?? null, msg: x.M.at(-1)?.id ?? null, tipo: x.tipo ?? 'resposta', modo: x.modo, ia: qualIA(), contexto: x.M, ficha, licoes: licoes(x.cf).length, acao: x.o.acao, sugestao: x.o.resposta || '', aviso: x.o.aviso || null, ficha_ia: x.o.ficha, ...(x.fone ? {} : { resultado: 'avulsa' }) }).select('id').single())?.id ?? null
+  } catch (e) { console.error('treino', (e as Error).message); return null }
+}
+
 async function ronda() {
   const { cf, cfg } = await ajustes()
-  if (cfg.modo !== 'auto' || !cfg.retomar || !qualIA()) return
+  if (!['auto', 'rascunho'].includes(cfg.modo) || !cfg.retomar || !qualIA()) return
   const h = (n: number) => new Date(Date.now() - n * 36e5).toISOString()
   const C = ok(await sb.from('conversas').select('*').gte('ultima_deles', h(23)).lte('ultima_deles', h(12)).order('ultima_deles').limit(40)) ?? []
   let n = 0
@@ -155,8 +165,14 @@ async function ronda() {
     // Marca antes: erro nunca vira insistencia.
     ok(await sb.from('conversas').update({ retomou: new Date().toISOString() }).eq('fone', c.fone))
     try {
-      const o = await gera(l, await ultimas(c.fone), cf, cfg, { retoma: true }), d = await conversa(c.fone)
+      const M = await ultimas(c.fone), o = await gera(l, M, cf, cfg, { retoma: true }), d = await conversa(c.fone)
       if (o.acao !== 'responder' || o.ficha.pessoal || !d?.ia || d.ignorar || d.aviso || d.ultima !== c.ultima) continue
+      await anota({ fone: c.fone, l, M, o, cf, modo: cfg.modo, tipo: 'retomada' })
+      if (cfg.modo !== 'auto') {
+        ok(await sb.from('conversas').update({ rascunho: o.resposta }).eq('fone', c.fone).eq('ultima', c.ultima))
+        await precisaDela(d, l.nome, 'Parou de responder. A mensagem para chamar de volta está pronta para você conferir.')
+        continue
+      }
       ok(await sb.from('conversas').update({ autos: d.autos_dia === dia() ? d.autos + 1 : 1, autos_dia: dia() }).eq('fone', c.fone))
       await envia(c.fone, o.resposta, 'ia')
     } catch (e) { console.error('retomada', e instanceof Aviso ? e.message : (e as Error).name) }
@@ -184,9 +200,9 @@ async function sinaliza(d: { t: string; c: string; f: string }, so?: string) {
   return R.filter(Boolean).length
 }
 // A IA precisa da dona. No maximo um aviso a cada meia hora por conversa, e falha aqui nunca atrapalha o atendimento.
-async function precisaDela(c: { fone: string; nome: string | null; avisou?: string | null }, nome: string, texto: string) {
+async function precisaDela(c: { fone: string; nome: string | null; avisou?: string | null }, nome: string, texto: string, min = 30) {
   try {
-    if (c.avisou && Date.now() - Date.parse(c.avisou) < 30 * 60_000) return
+    if (c.avisou && Date.now() - Date.parse(c.avisou) < min * 60_000) return
     if (!await sinaliza({ t: (nome || c.nome || 'Uma conversa').slice(0, 80), c: texto.slice(0, 200), f: c.fone })) return
     ok(await sb.from('conversas').update({ avisou: new Date().toISOString() }).eq('fone', c.fone))
   } catch (e) { console.error('sinal', (e as Error).message) }
@@ -242,6 +258,8 @@ async function agenda() {
 
 // A pessoa pediu ou aceitou um dia e uma hora: a mensagem do dia ja fica pronta na agenda.
 // Volta o link para ela salvar no celular, so quando o horario e novo.
+const LEMBRA = '\n\nSe quiser que o seu celular te lembre, toque aqui: '
+const marcado = async (l: { id: string }, p: { prox: string; hora: string } | null) => { const r = retorno(p); return !!r && (ok(await sb.from('agenda').select('id,quando').eq('lead', l.id).eq('lista', 'retorno').eq('estado', 'espera')) ?? []).some((g) => Date.parse(g.quando) === Date.parse(r.quando)) }
 async function marcaRetorno(l: { id: string; etapa: string }, p: { prox: string; hora: string } | null, nosso: string | null) {
   const r = retorno(p)
   if (!r) return ''
@@ -293,7 +311,8 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   if (!naVez(depois, id)) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
   if (!agora?.ia || agora.ignorar || regra.modo === 'off') return
-  let muda = null
+  let muda = null, notou = false
+  const visto = l
   if (o.ficha.pessoal) { o.resposta = ''; o.aviso = 'Parece conversa pessoal. A IA não respondeu.' }
   else {
     l = await lead(agora.lead) ?? await cadastra(agora)
@@ -305,8 +324,10 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
     const chama = o.acao === 'chamar'
     if (!chama) {
       const link = await marcaRetorno(l, muda, agora.nosso).catch((x) => { console.error('retorno', x?.message); return '' })
-      if (link) o.resposta += '\n\nSe quiser que o seu celular te lembre, toque aqui: ' + link
+      if (link) o.resposta += LEMBRA + link
     }
+    notou = true
+    await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo })
     // Conta antes de enviar, para um erro nunca virar repeticao.
     ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia(), ...(chama ? { chamou: dia() } : {}) }).eq('fone', fone))
     try {
@@ -317,8 +338,12 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
       return
     } catch (e) { if (!(e instanceof Aviso)) throw e; o.aviso = e.message }
   } else if (regra.modo === 'auto' && o.acao === 'responder' && cheio(agora)) o.aviso = 'A IA já respondeu bastante hoje. Continue você.'
+  // Para a dona aprovar: o link do lembrete ja vai no texto, e o horario so entra na agenda quando ela enviar.
+  if (o.acao === 'responder' && o.resposta && !o.resposta.includes('lembrete.html') && agora.nosso && retorno(muda) && !await marcado(l, muda)) o.resposta += LEMBRA + linkAgenda(muda, agora.nosso)
+  if (!notou) await anota({ fone, l: visto ?? fichaNova(c), M: antes, o, cf, modo: regra.modo })
   ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone).eq('ultima_deles', agora.ultima_deles))
   if (o.aviso && !o.ficha.pessoal && o.acao !== 'parar') await precisaDela(agora, l?.nome, o.aviso)
+  else if (o.resposta && regra.modo === 'rascunho') await precisaDela(agora, l?.nome, 'A resposta está pronta para você conferir.', 3)
 }
 
 // Deixa o YCloud pronto para mandar as conversas antigas. So acrescenta avisos, nunca tira.
@@ -421,7 +446,24 @@ Deno.serve(async (req) => {
       if (r.r === 'ignorada') throw new Aviso('Esta conversa está em "Fora do CRM". Toque em "Voltar a mostrar" antes.')
       return J(200, { novas: r.novas, fone: r.fone })
     }
-    if (b.acao === 'enviar') { await envia(fone, texto, 'nos'); return J(200, { ok: true }) }
+    if (b.acao === 'enviar') {
+      await envia(fone, texto, 'nos')
+      // Ela aprovou uma resposta que combina dia e hora: agora sim entra na agenda.
+      const l = await lead((await conversa(fone))?.lead)
+      if (l) await marcaRetorno(l, l as never, null).catch((x) => console.error('retorno', x?.message))
+      const t = (await sb.from('treino').select('id,resultado').eq('fone', fone).gte('resolvido', new Date(Date.now() - 60_000).toISOString()).order('criado', { ascending: false }).limit(1)).data?.[0]
+      return J(200, { ok: true, ...(t?.resultado === 'corrigida' ? { corrigida: t.id } : {}) })
+    }
+    if (b.acao === 'descartar') {
+      const t = ok(await sb.from('treino').update({ resultado: 'descartada', resolvido: new Date().toISOString() }).eq('fone', fone).eq('resultado', 'espera').select('id'))?.[0]
+      ok(await sb.from('conversas').update({ rascunho: null }).eq('fone', fone))
+      return J(200, { ok: true, ...(t ? { corrigida: t.id } : {}) })
+    }
+    if (b.acao === 'nota') {
+      if (!/^[\w-]{1,40}$/.test(String(b.id ?? '')) || !texto) throw new Aviso('Escreva o que estava errado.')
+      ok(await sb.from('treino').update({ nota: texto.slice(0, 1000) }).eq('id', String(b.id)))
+      return J(200, { ok: true })
+    }
     if (b.acao === 'sugerir') {
       const c = fone ? await conversa(fone) : null, l = await lead(c ? c.lead : String(b.lead ?? ''))
       if (!l) throw new Aviso('Primeiro cadastre este número como negócio.')
@@ -433,6 +475,7 @@ Deno.serve(async (req) => {
       const { cf, cfg } = await ajustes(), o = await gera(l, M, cf, cfg)
       // Se alguem escreveu ou respondeu enquanto a IA pensava, a sugestao ja nasceu velha.
       if (c && (await ultimas(fone, 1))[0]?.id !== ult.id) throw new Aviso('A conversa andou enquanto a IA pensava. Toque em Sugerir de novo.')
+      await anota({ fone: c?.fone, l, M, o, cf, modo: cfg.modo ?? 'rascunho', tipo: c ? 'resposta' : 'colada' })
       if (o.acao !== 'parar') await mudaLead(l.id, fichaIA(l, o))
       if (c) ok(await sb.from('conversas').update({ rascunho: o.resposta || null, aviso: o.aviso || null }).eq('fone', fone))
       return J(200, o)
