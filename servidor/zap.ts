@@ -106,11 +106,13 @@ const julga = (l: Record<string, unknown>, M: unknown[], g: unknown, texto: stri
 // So sai o que foi aprovado. Na duvida ou em erro, nao sai.
 type Chec = { passou: boolean; texto: string; motivo: string; vezes: { texto: string; decisao: string; motivo: string }[] }
 async function garante(l: Record<string, unknown>, M: { de: string }[], o: { acao: string; resposta: string }, cf: unknown[], cfg: unknown, retoma = false): Promise<Chec> {
-  const vezes: Chec['vezes'] = []
+  const vezes: Chec['vezes'] = [], t0 = Date.now()
   let texto = o.resposta, motivo = 'não consegui conferir a resposta'
   try {
     for (let i = 0; i < 3; i++) {
-      const erros = inventou(texto, l, M, cf, cfg), v = await pergunta(sistemaRev(cf, cfg), pedido(l, M, { revisa: { texto, erros, retoma, chama: o.acao === 'chamar' } }), ESQUEMA_REV, confereRev)
+      const erros = inventou(texto, l, M, cf, cfg), ve = () => pergunta(sistemaRev(cf, cfg), pedido(l, M, { revisa: { texto, erros, retoma, chama: o.acao === 'chamar' } }), ESQUEMA_REV, confereRev)
+      // A IA gratis engasga de vez em quando: tenta mais uma vez antes de desistir.
+      const v = await ve().catch(async (e) => { if (Date.now() - t0 > 45_000) throw e; await espera(4_000); return ve() })
       motivo = erros.length ? erros.join('; ') : v.motivo
       vezes.push({ texto, decisao: v.decisao, motivo })
       if (v.decisao === 'enviar' && !erros.length) return { passou: true, texto, motivo, vezes }
