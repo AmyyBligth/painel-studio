@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 // @ts-ignore modulo em JS
-import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, saiuPeloCelular, sistema, sistemaAg } from './zap.js'
+import { aberta, assinado, avanca, cheio, confere, confereAg, corpoGemini, cumprimenta, ESQUEMA, ESQUEMA_AG, fichaEnviou, fichaIA, fichaNova, fichaRecebeu, le, leGemini, linkAgenda, motivo, pedido, pedidoAg, podeEnviar, podeRetomar, podeSozinha, retorno, saiuPeloCelular, sistema, sistemaAg } from './zap.js'
 // @ts-ignore modulo em JS
 import { bloq, dia, pronto, PN, passo } from './nucleo.js'
 // @ts-ignore modulo em JS
@@ -240,6 +240,20 @@ async function agenda() {
   }
 }
 
+// A pessoa pediu ou aceitou um dia e uma hora: a mensagem do dia ja fica pronta na agenda.
+// Volta o link para ela salvar no celular, so quando o horario e novo.
+async function marcaRetorno(l: { id: string; etapa: string }, p: { prox: string; hora: string } | null, nosso: string | null) {
+  const r = retorno(p)
+  if (!r) return ''
+  const V = ok(await sb.from('agenda').select('id,quando').eq('lead', l.id).eq('lista', 'retorno').eq('estado', 'espera')) ?? []
+  if (V.some((g) => Date.parse(g.quando) === Date.parse(r.quando))) return ''
+  ok(await sb.from('agenda').insert({ lead: l.id, quando: r.quando, texto: r.texto, folga: 0, etapa0: l.etapa, lista: 'retorno' }))
+  for (const g of V) ok(await sb.from('agenda').update({ estado: 'cancelada', motivo: 'A pessoa mudou o horário.', mexeu: new Date().toISOString() }).eq('id', g.id).eq('estado', 'espera'))
+  // A agenda ja avisa nessa hora: a ficha nao avisa de novo.
+  await mudaLead(l.id, { avisado: r.vale })
+  return nosso ? linkAgenda(p, nosso) : ''
+}
+
 // Quem escreveu e ainda nao tem ficha ganha uma, ligada a conversa.
 async function cadastra(c: { fone: string; chave: string; nome: string | null }) {
   const id = 'w' + (c.chave ?? c.fone), d = fichaNova(c)
@@ -279,14 +293,20 @@ async function pensa(fone: string, id: string, ouvindo: Promise<unknown>) {
   if (!naVez(depois, id)) return
   const agora = await conversa(fone), regra = (await ajustes()).cfg
   if (!agora?.ia || agora.ignorar || regra.modo === 'off') return
+  let muda = null
   if (o.ficha.pessoal) { o.resposta = ''; o.aviso = 'Parece conversa pessoal. A IA não respondeu.' }
   else {
     l = await lead(agora.lead) ?? await cadastra(agora)
-    await mudaLead(l.id, fichaIA(l, o))
+    muda = fichaIA(l, o)
+    await mudaLead(l.id, muda)
     l = await lead(l.id)
   }
   if (podeSozinha(regra, agora, o, ult)) {
     const chama = o.acao === 'chamar'
+    if (!chama) {
+      const link = await marcaRetorno(l, muda, agora.nosso).catch((x) => { console.error('retorno', x?.message); return '' })
+      if (link) o.resposta += '\n\nSe quiser que o seu celular te lembre, toque aqui: ' + link
+    }
     // Conta antes de enviar, para um erro nunca virar repeticao.
     ok(await sb.from('conversas').update({ autos: agora.autos_dia === dia() ? agora.autos + 1 : 1, autos_dia: dia(), ...(chama ? { chamou: dia() } : {}) }).eq('fone', fone))
     try {

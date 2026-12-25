@@ -59,8 +59,9 @@ function hoje(){const G=gruposHoje(),n=G.reduce((s,g)=>s+g[1].length,0),feitas=L
  $('comeca')&&($('comeca').onclick=()=>{const f=filaHoje();f[0]&&abre(f[0].id,f.map(l=>l.id))});
  $('cl')&&($('cl').onclick=()=>copia(filaHoje().map(l=>`${l.nome} (${TN[l.temp]||''}, ${EN[l.etapa]})\n${l.insta?'Instagram: @'+l.insta+'\n':''}${l.waOk&&l.whats?'WhatsApp: '+l.whats+'\n':''}Tarefa: ${tarefa(l)}\nMensagem:\n${pronto(l)||'(encerrar no CRM)'}`).join('\n\n----\n\n'),'Lista copiada'))}
 // No Android, abre direto o WhatsApp Business (com.whatsapp.w4b). Fora dele, ou sem o Business, o link comum.
-const ANDROID=/Android/i.test(navigator.userAgent),ALVO=ANDROID?'':'target="_blank"';
-function zapUrl(f,t){const q=encodeURIComponent(t),w='https://wa.me/'+f+'?text='+q;return ANDROID?`intent://send?phone=${f}&text=${q}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(w)};end`:w}
+// No computador vai para o WhatsApp Web: o programa do Windows não avisa o CRM do que foi enviado.
+const PC=!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)&&!(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),ANDROID=/Android/i.test(navigator.userAgent),ALVO=ANDROID?'':'target="_blank"';
+function zapUrl(f,t){const q=encodeURIComponent(t),w=PC?`https://web.whatsapp.com/send?phone=${f}&text=${q}`:'https://wa.me/'+f+'?text='+q;return ANDROID?`intent://send?phone=${f}&text=${q}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(w)};end`:w}
 async function copia(t,m){try{await navigator.clipboard.writeText(t);aviso(m)}catch{aviso('Não consegui copiar. Selecione o texto e copie à mão.')}}
 const LG=matchMedia('(min-width:900px)');LG.onchange=()=>ok&&funil();
 const VIS={frio:l=>l.temp=='frio',morno:l=>l.temp=='morno',quente:l=>l.temp=='quente',parado:CUI[0][2],sem:CUI[1][2],falta:CUI[2][2],hoje:l=>naFila(l)&&l.prox<=dia(),nota:l=>+l.nota>=8,valor:l=>+l.valor>0||+l.mensal>0,ligar:l=>vivo(l)&&okWhats(l.whats),bloq};
@@ -219,7 +220,7 @@ function chat(){const c=C.find(x=>x.fone==fo);if(!fo||!c)return;const l=donoC(c)
  const pode=l&&!B&&ab_,t=$('cx-x');$('cx-f').hidden=!pode;if(t.value==rasc&&(c.rascunho||'')!=rasc){rasc=c.rascunho||'';t.value=rasc}
  $('cx-s').className=rasc&&t.value==rasc?'sg':'mu';$('cx-s').textContent=rasc&&t.value==rasc?'Sugestão da IA. Leia antes de enviar.':`Dá para responder por aqui até ${dm(fim(c))==hm(fim(c))?hm(fim(c)):dm(fim(c))+' às '+hm(fim(c))}.`;
  if(document.activeElement!=$('cx-r'))$('cx-r').innerHTML='<option value="">Resposta pronta</option>'+respostas().map(x=>`<option value="${E(x.id)}">${E(x.n)}</option>`).join('');
- $('cx-h').innerHTML=l&&!B&&!ab_?`<p class="mu">Passaram 24 horas desde a última mensagem da pessoa. O WhatsApp só deixa continuar pelo celular.</p><a class="bt p gd" ${ALVO} rel="noopener" href="${E(zapUrl(c.fone,''))}">${ic('wa')}Abrir no WhatsApp</a>`:''}
+ $('cx-h').innerHTML=l&&!B&&!ab_?`<p class="mu">Passaram 24 horas desde a última mensagem da pessoa. O WhatsApp só deixa continuar pelo ${PC?'WhatsApp Web':'celular'}.</p><a class="bt p gd" ${ALVO} rel="noopener" href="${E(zapUrl(c.fone,''))}">${ic('wa')}Abrir no WhatsApp</a>`:''}
 $('cx-x').oninput=()=>{const c=C.find(x=>x.fone==fo);if(c)chat()};
 $('cx-r').onchange=()=>{const x=respostas().find(r=>r.id==$('cx-r').value),l=donoC(C.find(c=>c.fone==fo));$('cx-r').value='';if(x&&l){$('cx-x').value=pronto(l,x.t);rasc='';$('cx-x').focus();chat()}};
 $('cx-i').onclick=async()=>{const f=fo,b=$('cx-i'),n=M.at(-1)?.id,v=$('cx-x').value,igual=()=>fo==f&&M.at(-1)?.id==n&&$('cx-x').value==v;b.disabled=true;b.textContent='Pensando…';try{const o=await zap('sugerir',{fone:f});if(igual()){const c=C.find(x=>x.fone==f);if(c){c.rascunho=o.resposta;c.aviso=o.aviso}rasc=o.resposta;$('cx-x').value=o.resposta;chat()}}catch(e){igual()&&aviso(e.message)}finally{b.disabled=false;b.textContent='Sugerir'}};
@@ -256,7 +257,7 @@ $('v-hoje').addEventListener('click',e=>{const b=e.target.closest('[data-cel]');
 function vaiAlvo(){if(!alvo||!ok)return;const f=alvo;alvo='';if(f.startsWith('l:'))return L.some(l=>l.id==f.slice(2))&&abre(f.slice(2));if(C.some(c=>c.fone==f&&!c.ignorar))conversa(f)}
 if(temCel())navigator.serviceWorker.addEventListener('message',async e=>{const f=e.data?.abre;if(!ok||f===undefined)return;await busca();if(/^(\d{8,15}|l:[\w-]{1,60})$/.test(f)){alvo=f;vaiAlvo()}else ir('conversas')});
 // Conversa aberta nas últimas 24 horas: envia daqui mesmo e mostra a conversa. Fora disso, só pelo celular.
-const noCRM=l=>bloq(l)||(ez&&!ez.envio)?null:C.find(c=>c.lead==l.id&&!c.ignorar&&fim(c)>Date.now())||null,dicaZ=l=>noCRM(l)?'':'<p class="mu">Este vai pelo seu celular: o WhatsApp só deixa enviar pelo CRM até 24 horas depois da última mensagem da pessoa.</p>';
+const noCRM=l=>bloq(l)||(ez&&!ez.envio)?null:C.find(c=>c.lead==l.id&&!c.ignorar&&fim(c)>Date.now())||null,dicaZ=l=>noCRM(l)?'':`<p class="mu">${PC?'Este abre no WhatsApp Web, com a mensagem pronta':'Este vai pelo seu celular'}: o WhatsApp só deixa enviar pelo CRM até 24 horas depois da última mensagem da pessoa.</p>`;
 $('fi').addEventListener('click',async e=>{const b=e.target.closest('[data-mz]'),l=at(),c=l&&noCRM(l);if(!b||!l||enviando)return;if(!c){aviso('Passaram as 24 horas. Agora é pelo celular.');return ficha()}
  const k=b.dataset.mz,g=k=='vez'&&A.find(x=>x.id==b.dataset.i),t=(k=='tx'?$('tx').value:k=='ia'?$('ia-r').value:k=='pp'?proposta(l):k=='rp'?pronto(l,respostas().find(x=>x.id==b.dataset.i).t):pronto(l,g.texto)).trim(),p=passo(l),h=b.innerHTML;if(!t)return aviso('A mensagem está vazia.');
  enviando=true;b.disabled=true;b.textContent='Enviando…';try{await zap('enviar',{fone:c.fone,texto:t});
